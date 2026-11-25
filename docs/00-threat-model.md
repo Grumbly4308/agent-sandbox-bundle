@@ -303,7 +303,7 @@ proxy and sidecar write so much that the log reaches its size cap, at which
 point Podman empties it, and logs are deleted with the session. The agent container's own log is
 whatever the agent chose to print; only the proxy's and the sidecar's logs
 record what happened. A record you can rely on needs a log driver that forwards
-as it goes; see [04](04-monitoring.md).
+as it goes; see [Maintenance](06-maintenance.md#logs).
 
 **Your terminal, during a live session.** While you are attached to the agent
 with `run` or `shell`, every byte on your screen is the agent's. Do not type a
@@ -441,4 +441,4 @@ is the same exposure as fetching from any remote you do not control.
 - **tmpfs**: a filesystem held in memory. Fast, capped, and gone when unmounted.
 - **ulimit**: a per-process ceiling, such as the number of open files.
 
-Next: [01 — Quickstart](01-quickstart.md).
+Next: [Install](01-install.md).

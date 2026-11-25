@@ -1,199 +1,466 @@
-# 07 — Troubleshooting
+# Troubleshooting
 
-Start with:
+Each entry below has three parts: the **symptom** you see, a **safe check**
+that only looks and changes nothing, and the **next step**.
+
+Start here, whatever the problem is.
+
+**VM, sandboxer**, inside `~/agent-sandbox`:
 
 ```bash
 ./sandbox doctor
 ```
 
-It prints a green or red line per check and, under each red, the command that
-fixes it.
+It prints one line per check and, under each `FAIL`, a `fix:` line.
 
-> The failures the first real run met, with their causes and fixes, are in
-> [docs/archive/phase-b/results.md](archive/phase-b/results.md). The rest of
-> this page is what the design expects.
+> **Ground rules.** Do not switch off a check or a protection to get past
+> an error. Do not delete files or run a command you do not understand. If
+> an entry here does not match what you see, stop and ask for help with the
+> exact message.
 
-## `login` will not store the credential
+Unless an entry names one system, it applies to both Debian 13 and Ubuntu
+26.04. The failures the project met on its first real run, with causes and
+fixes, are recorded in
+[the archive](archive/phase-b/results.md).
 
-| Message | Why | What to do |
-|---|---|---|
-| `your account has no keyring` | On Linux the keyring is made by your desktop login. An account reached over SSH with no password never had one, and gnome-keyring can only create one through a graphical prompt. | `scripts/keyring-unlock.py` creates it over D-Bus with a password you choose. `gnome-keyring-daemon --unlock` does not help: on the systemd-managed daemon (gnome-keyring 48) it returns 0 and changes nothing. |
-| `your keyring is locked` | It is locked after every reboot, and nothing without a display can prompt you to unlock it. | At a terminal, `run`, `resume` and `login` ask `Keyring password:` themselves and go on once it is open; this message means that was not possible (no terminal, three wrong passwords) or the state was found by `doctor`. By hand: `scripts/keyring-unlock.py`. Or skip it: `run` asks for the credential when the keyring will not answer. |
-| `that is not the keyring's password` (from the script) | The keyring was made earlier, by PAM at a password login or by an earlier attempt, with another password. | If nothing in it matters: `rm ~/.local/share/keyrings/login.keyring && systemctl --user restart gnome-keyring-daemon`, then run the script again to make a new one. |
-| `secret-tool: Cannot create an item in a locked collection` | The same two causes, reported by `secret-tool` itself on a version of `./sandbox` before this check existed, or when `busctl` is not installed and the state could not be read. | As above. `./sandbox doctor` says which it is when it can. |
+## Contents
 
-## `run` refuses to start
+- [Logging in and the account](#logging-in-and-the-account)
+- [Podman and the doctor](#podman-and-the-doctor)
+- [The keyring and `login`](#the-keyring-and-login)
+- [Starting a session](#starting-a-session)
+- [Inside a session](#inside-a-session)
+- [Getting back into a session](#getting-back-into-a-session)
+- [Export and push](#export-and-push)
+- [The disk store](#the-disk-store)
+- [Updating](#updating)
 
-| Message | Why | What to do |
-|---|---|---|
-| `refusing to run as root` | A breakout would land as root. There is no override. | Use an ordinary account. See the [quickstart](01-quickstart.md). |
-| `Podman is running as root (rootful)` or `Podman is a remote client` | The containers would not run as your unprivileged user on this machine. | Use rootless Podman locally. Unset `CONTAINER_HOST`. On macOS use the default `podman machine`. |
-| `this host uses cgroup v1` | The kernel would ignore the memory, CPU and process limits. | Boot with cgroup v2. Any current distribution does by default. |
-| `your user may not set limits for: cpu` | systemd has not handed that controller to your user (older than 252). | The fix doctor prints: a one-line drop-in under `/etc/systemd/system/user@.service.d/`, then log in again. |
-| `Podman ... is too old` | 4.4 or newer is needed. Ubuntu 22.04 ships 3.4, Debian 12 ships 4.3. | Use a newer distribution (Ubuntu 24.04, Debian 13, current Fedora), or run the sandbox in a VM (`extras/vm-wrapper/`). |
-| `--git-token is for pushing to an https:// repository` | The token is for where `push` sends the work: the address you gave, or a path's `origin`. A token is presented over HTTPS only; an `ssh` address uses a key, which is the thing `--git-token` exists to avoid, and a path with no `origin` has nowhere to push. | Give the `https://` address of the repository. For a path (such as an earlier session's export), give it an `https://` origin first: `git -C <path> remote add origin https://...`. |
-| `could not clone https://...` with `--git-token` | The token cannot read that repository, or has expired. | Make a fine-grained token with *Contents* read access on that repository, and check its expiry. |
-| `push` says `the session's token is gone` and git asks for a password | The cache forgets the token at the session's time limit, and a reboot ends the cache. | Type the token at git's prompt (user name `x-access-token`), or push from your workstation after pulling the exported branch. |
-| `your subordinate uid range does not reach 61003` | Podman maps container users onto a range of ids your account owns (`/etc/subuid`, `/etc/subgid`); it is too small, or there is none. | First `grep $USER /etc/subuid /etc/subgid`. With no line: add a 65536-wide range that overlaps no other line in those files, such as `sudo usermod --add-subuids 300000-365535 --add-subgids 300000-365535 $USER`. With a line that is too small: remove it first (`--del-subuids`, `--del-subgids`), then add one. Never add a second line. Then `podman system migrate`. |
-| `newuidmap: write to uid_map failed: Invalid argument`, then `invalid internal status, try resetting the pause process` | Your account has two lines in `/etc/subuid` (or `/etc/subgid`) whose ranges overlap, usually one from `useradd` and one added by hand; the kernel refuses an overlapping id map. The `newuidmap` line in the error shows both ranges. | As admin, keep one line per file: `grep $USER /etc/subuid /etc/subgid`, then `sudo usermod --del-subuids <start>-<end> --del-subgids <start>-<end> $USER` for the extra one. Then, as your user, `podman system migrate`. |
-| `images/PINS still has UNPINNED base images` | Base images are pinned by exact version, and the placeholders have not been filled in. | `scripts/pin-images.sh` |
-| `the session may use up to N of memory and this host has M` | The session's ceiling (your `--mem` plus `/tmp` and home, plus the workspace if it is held in memory) is more than the host has free. A session that is already running holds its share, so a second `run` on a small host often hits this. | To get back into a session you already have, `./sandbox resume` instead of `run`: it takes no new memory. Otherwise make the disk store if you have none (`./sandbox doctor` prints how), lower `--mem`, or destroy a session you no longer need. |
-| `there is more than one session. Set SANDBOX_SESSION to one of:` | Every command but `run` works on one session, and there are several. | Put the one you mean in front: `SANDBOX_SESSION=asb-... ./sandbox export`. See [09 — Sessions](09-sessions.md#several-sessions-side-by-side). |
-| `there is no session` | The session was destroyed; or it was started by 2.0.0, whose records a reboot emptied. | `./sandbox run` a new one. An export from the old one is still in `~/agent-sandbox-out/`; its workspace may still be on the store ([getting back into a session](#getting-back-into-a-session)). |
-| `the repository's HEAD points at no commit, but it has branches: ...` | A bare repository you pushed to (option 2 in the quickstart) was made with a different first branch than the one you pushed. | Point HEAD at your branch with the `git ... symbolic-ref` command the message prints, then `run` again. (`--branch <that branch>` also starts, but then the agent works on that branch itself rather than on a branch of its own.) |
-| A barrier check fails at start | `verify` found a barrier that does not hold. The session is stopped. | Read the `fix:` line under the failed check. Do not work around it. |
+---
+
+## Logging in and the account
+
+### `ssh sandbox` is refused
+
+- **Symptom:** `Permission denied (publickey)` when you connect as
+  `sandboxer`.
+- **Safe check (VM, admin):**
+  `sudo ls -l /home/sandboxer/.ssh/authorized_keys`. The file should exist
+  and its owner should be `sandboxer`.
+- **Next step:** if it is missing or owned by someone else, repeat the two
+  `sudo install` lines in
+  [Install, step 4](01-install.md#4-create-the-sandbox-account).
+
+### `XDG_RUNTIME_DIR` is empty
+
+- **Symptom:** `echo "$XDG_RUNTIME_DIR"` prints an empty line, or Podman
+  complains about a missing runtime directory or session bus.
+- **Safe check:** `whoami`, and think about how you logged in.
+- **Next step:** you reached the account with `su` or `sudo -u` rather than
+  by SSH. Log out completely and connect with `ssh sandbox`
+  ([Install, step 9](01-install.md#9-restart-then-log-in-as-sandboxer)).
+
+### The sandbox says `refusing to run as root`
+
+- **Symptom:** every `./sandbox` command stops with that message.
+- **Safe check:** `whoami`.
+- **Next step:** log in as `sandboxer`. There is no override, by design.
+
+## Podman and the doctor
+
+### Podman is too old
+
+- **Symptom:** doctor says `Podman ... is too old (4.4 or newer is needed)`.
+- **Safe check:** `podman --version` and `cat /etc/os-release`.
+- **Next step:** use a VM with Debian 13 or Ubuntu 26.04. Do not install
+  Podman from an unofficial source to get around this.
+
+### Podman uses the cni network backend
+
+- **Symptom:** doctor says `Podman uses the 'cni' network backend, not
+  netavark`, or step 10 of the install printed `cni`.
+- **Safe check:** `podman info --format '{{.Host.NetworkBackend}}'` and
+  `podman ps -a`.
+- **Next step:** read the `fix:` line doctor prints. On a **new** account
+  with no containers, the project's recorded fix is:
+
+  ```bash
+  mkdir -p ~/.config/containers
+  printf '[network]\nnetwork_backend = "netavark"\n' > ~/.config/containers/containers.conf
+  podman system reset --force
+  podman info --format '{{.Host.NetworkBackend}}'
+  ```
+
+  > **Warning.** `podman system reset` deletes **all** of this account's
+  > containers, images and volumes, including session workspaces that are
+  > not on the disk store. Only run it when `podman ps -a` shows nothing you
+  > need, and export any session first.
+
+### Doctor says `your user may not set limits for ...`
+
+- **Symptom:** a `FAIL` line with those words.
+- **Safe check (VM, admin):**
+  `cat /etc/systemd/system/user@.service.d/delegate.conf`.
+- **Next step:** if the file is missing, do
+  [Install, step 5](01-install.md#5-let-that-account-set-resource-limits).
+  Then log out of `sandboxer` and back in.
+
+### Doctor says the subordinate range does not reach 61003
+
+- **Symptom:** a `FAIL` line containing `range does not reach 61003`.
+- **Safe check (VM, admin):** `grep sandboxer /etc/subuid /etc/subgid`.
+- **Next step:**
+  - **No line is printed:** add a range that overlaps no other line in
+    those files, as in
+    [Install, step 4](01-install.md#4-create-the-sandbox-account).
+  - **A line is printed but its last number is below 65536:** it is too
+    small. As admin, remove it and add a full-size one, replacing `<start>`
+    and `<end>` with the first number on the existing line and that number
+    plus the count, minus one:
+
+    ```bash
+    sudo usermod --del-subuids <start>-<end> --del-subgids <start>-<end> sandboxer
+    sudo usermod --add-subuids 300000-365535 --add-subgids 300000-365535 sandboxer
+    ```
+
+  - Then, as `sandboxer`: `podman system migrate`.
+
+### Podman fails with `newuidmap: write to uid_map failed`
+
+- **Symptom:** every Podman command fails with
+  `newuidmap: write to uid_map failed: Invalid argument`.
+- **Safe check (VM, admin):** `grep sandboxer /etc/subuid /etc/subgid`. You
+  will see **two** lines for `sandboxer` in a file, with overlapping
+  numbers.
+- **Next step:** keep one line per file. As admin, remove the extra one
+  with `sudo usermod --del-subuids <start>-<end> --del-subgids
+  <start>-<end> sandboxer`, using the numbers of the line to remove. Then,
+  as `sandboxer`: `podman system migrate`.
+
+### Doctor warns `crashes are piped to ...`
+
+- **Symptom:** a `warn` line with those words.
+- **Safe check:** `cat /proc/sys/kernel/core_pattern`.
+- **Next step:** on Ubuntu, do
+  [Install, step 8](01-install.md#8-ubuntu-only-switch-off-the-crash-reporter).
+  On Debian, the warn line itself names the command for an admin to run.
+
+### Doctor warns about SELinux and AppArmor
+
+- **Symptom:** `no SELinux on this host, and rootless Podman applies no
+  AppArmor profile: barrier B05 is absent here`.
+- **Next step:** none. This is expected on Debian and Ubuntu. It means one
+  optional extra layer is not present; the others do not depend on it.
+
+## The keyring and `login`
+
+### `your account has no keyring`
+
+- **Symptom:** doctor or `login` prints those words.
+- **Safe check:** `./sandbox doctor` and read the keyring line.
+- **Next step:** `scripts/keyring-unlock.py`
+  ([Install, step 13](01-install.md#13-create-a-keyring)). At a terminal,
+  `login` and `run` also offer to create one.
+
+### `your keyring is locked`
+
+- **Symptom:** those words, usually after a restart.
+- **Next step:** this is normal after every restart. `run`, `resume` and
+  `login` ask `Keyring password:` themselves. To unlock by hand:
+  `scripts/keyring-unlock.py`.
+
+### The keyring password is not accepted
+
+- **Symptom:** `that is not the keyring's password`.
+- **Safe check:** try again slowly, or paste from your password manager.
+  Check that Caps Lock is off.
+- **Next step:** there is no way to recover a forgotten keyring password.
+  You have two choices:
+  - **Go without the keyring.** `run` asks for the model credential at each
+    start when the keyring will not open.
+  - **Make a new keyring.** The script prints the exact commands to do
+    this when the password is wrong. They delete the old keyring file, so
+    everything stored in it is lost and you must run `./sandbox login`
+    again afterwards. Do this only if the keyring holds nothing else you
+    need.
+
+### `secret-tool: Cannot create an item in a locked collection`
+
+- **Symptom:** that message from `login`.
+- **Next step:** the keyring is missing or locked; see the two entries
+  above.
+
+## Starting a session
+
+### `the session may use up to N of memory and this host has M`
+
+- **Symptom:** `run` refuses with that message.
+- **Safe check:** `free -h`, and `ls -d ~/.local/state/agent-sandbox/asb-*`
+  to see whether another session is holding memory.
+- **Next step:** to get back into a session you already have, use
+  `./sandbox resume`, which needs no new memory. Otherwise destroy a
+  session you no longer need (export it first), or start with a lower
+  `--mem`, for example `--mem 2g`.
+
+### `there is more than one session`
+
+- **Symptom:** a command refuses and lists session names.
+- **Next step:** put the one you mean in front:
+  `SANDBOX_SESSION=<session> ./sandbox export`. See
+  [More than one session](02-everyday-use.md#more-than-one-session).
+
+### `there is no session`
+
+- **Symptom:** a command other than `run` prints that.
+- **Safe check:** `ls -d ~/.local/state/agent-sandbox/asb-*` and
+  `ls ~/agent-sandbox-out/`.
+- **Next step:** the session was destroyed. Start a new one with `run`. An
+  earlier export, if you made one, is still in `~/agent-sandbox-out/`.
+
+### `could not clone https://...` with `--git-token`
+
+- **Symptom:** `run` stops while copying the repository.
+- **Safe check:** on GitHub, open the token's page and check its expiry
+  date and which repository it covers.
+- **Next step:** create a new fine-grained token with **Contents** access
+  on that one repository
+  ([Everyday use](02-everyday-use.md#option-1-a-token-for-one-repository-for-one-session)).
+
+### `--git-token is for pushing to an https:// repository`
+
+- **Symptom:** `run` refuses the option.
+- **Next step:** give `run` the repository's `https://` address. A token
+  cannot be used with an `ssh` address or with a folder that has no remote
+  address.
+
+### `the repository's HEAD points at no commit, but it has branches`
+
+- **Symptom:** `run` refuses a repository you pushed to the VM (option 2).
+- **Next step:** the empty repository was created with a different branch
+  name than the one you pushed. The message prints a
+  `git ... symbolic-ref` command that points it at your branch. Run that
+  command, then `run` again.
+
+### `images/PINS still has UNPINNED base images`
+
+- **Next step:** `scripts/pin-images.sh`. See
+  [About pinned images](06-maintenance.md#about-pinned-images).
+
+### A barrier check fails at start
+
+- **Symptom:** during `checking the barriers`, a line says `FAIL` and the
+  session is not started. Or `./sandbox verify` prints a `FAIL`.
+- **Safe check:** read the `FAIL` line and the `fix:` line under it. Run
+  `./sandbox doctor`.
+- **Next step:** follow the `fix:` line. **Do not work around it.** A
+  failed barrier means one of the protections does not hold on this VM. If
+  the fix does not help, do not use the sandbox on this VM; keep the output
+  and report it to the project.
 
 ## Inside a session
 
-**"No space left on device" in the workspace.** On the disk store this means
-the store itself is full: destroy sessions you no longer need, or make a
-bigger store. Held in memory, the workspace is capped at `--workspace-size`
-(4 GB by default): raise it, or make the disk store (below).
+### A download fails with 403
 
-**The session stopped by itself: "its workspace grew past --workspace-size".**
-On the disk store each session has a share, 4 GB by default. The work is still
-there: `./sandbox export`. Start the next session with a larger
-`--workspace-size`, or raise `WORKSPACE_SIZE` in your settings.
+- **Symptom:** a package install or download inside the session fails with
+  `403`.
+- **Safe check:** `./sandbox logs proxy` and look for `TCP_DENIED/403`. The
+  line names the site.
+- **Next step:** if the agent should have that site,
+  `./sandbox allow <host> --reason "<why>"`. It applies at once. See
+  [Network access](04-network-access.md).
 
-**Things stop starting; "Resource temporarily unavailable".** The process
-limit. Raise `--pids`. If you run several sessions at once they also share the
-per-user limit `NPROC` in your settings file; raise that too.
+### `Could not resolve host`
 
-**A download fails with 403.** The proxy refused the host. `./sandbox logs
-proxy` names it. If the agent should have it: `./sandbox allow <host> --reason
-"..."`. It applies at once. See [02](02-egress.md).
+- **Next step:** expected for any program that does not use the proxy. See
+  [Network access](04-network-access.md#things-that-look-like-faults-but-are-intended).
 
-**Name lookups fail (`Could not resolve host`).** Expected for anything that
-does not go through the proxy: the agent has no resolver. Tools that honour
-`HTTPS_PROXY` are unaffected. A tool that ignores the proxy settings cannot
-reach the network at all, by design.
+### `git push` fails inside the session
 
-**`git push` fails inside the session.** Also by design: there is no git
-credential inside. Use `./sandbox export` and `./sandbox push`, or start the
-session with `--git-relay` ([03](03-credentials.md)).
+- **Next step:** by design; there is no git credential inside. Use
+  `./sandbox export` and `./sandbox push`.
 
-**The agent's CLI says it is not logged in, or model requests fail.**
-`./sandbox logs sidecar`. A `503` means the credential was never loaded: run
-`./sandbox login` and start again. A `403` with "credential was rejected" means
-the vendor refused the token: it was revoked or has expired. A `403` with
-"budget" means the session used its `--budget`.
+### The agent says it is not logged in, or model requests fail
 
-**Chromium will not start.** In the `full` toolchain it must be run with
-`--no-sandbox`: its own sandbox needs to create namespaces, which this
-container does not allow.
+- **Safe check:** `./sandbox logs sidecar` and look at the status numbers.
+- **Next step:**
+  - `503` with `sandbox_credential_not_loaded`: the credential was never
+    loaded. Run `./sandbox login`, then start again.
+  - `403` with `sandbox_credential_rejected`: the vendor refused it. It was
+    revoked or has expired; store a new one
+    ([Credentials](03-credentials.md#revoking-and-replacing-a-credential)).
+  - `403` with `sandbox_budget_exhausted`: the session used all its model
+    requests. Start the next session with a larger `--budget`.
 
-**A build tries to start a container.** Not possible inside. See
-[06](06-services.md).
+### `No space left on device` in the workspace
+
+- **Safe check:** `df -h /var/lib/agent-sandbox-store`.
+- **Next step:** the disk store is full. Export and destroy sessions you no
+  longer need.
+
+### The session stopped: `its workspace grew past --workspace-size`
+
+- **Next step:** the work is still there. Run `./sandbox export`. Start the
+  next session with a larger share, for example `--workspace-size 8g`.
+
+### `Resource temporarily unavailable`
+
+- **Symptom:** programs inside the session stop starting.
+- **Next step:** the session reached its limit on running programs. Start
+  the next session with a higher `--pids`. If several sessions run at once
+  they also share the `NPROC` limit in your
+  [settings file](09-reference.md#settings).
+
+### Chromium will not start
+
+- **Next step:** in the `full` toolchain it must be run with its
+  `--no-sandbox` option. See
+  [Agents, toolchains and services](05-agents-and-toolchains.md#toolchains-what-is-installed-beside-the-agent).
+
+### A build tries to start a container
+
+- **Next step:** not possible inside the sandbox, by design. See
+  [What does not work inside](05-agents-and-toolchains.md#what-does-not-work-inside-the-sandbox-on-purpose).
 
 ## Getting back into a session
 
 `./sandbox resume` is the answer to "the agent exited", "the time limit
-passed", "the host rebooted" and "I closed the terminal". It starts whatever
-of the session is stopped (in the same order `run` did), hands the sidecar
-the credential again, and attaches you to the agent in the same workspace.
-Nothing is created and no memory check is repeated: the containers are the
-ones `run` made. With more than one session, `SANDBOX_SESSION=<name>` picks
-one, as for every other command.
+passed", "the VM restarted" and "I closed the terminal".
 
-What `resume` cannot bring back is what lived only in memory: the agent's
-home directory (its conversation and caches), `/tmp`, and a sibling
-service's data. These are gone once a container is stopped, by a time limit,
-a reboot, or the agent ending its own container. The files in the workspace
-are what survives, so ask the agent to put anything you want to keep (a
-review, a plan, notes) into a file in the repository, and to commit it.
+### `the agent container ... is not running`
 
-`resume` refuses when:
+- **Symptom:** `./sandbox shell` prints that.
+- **Next step:** `./sandbox resume` starts the session again. The work is
+  still there.
 
-| Message | Why | What to do |
+### `held its workspace in memory, and this host has rebooted since`
+
+- **Safe check:** `df -h /var/lib/agent-sandbox-store`.
+- **Next step:** the session had no disk store, so its workspace was in
+  memory and the restart emptied it. There is nothing to recover. Run
+  `./sandbox destroy`, set up the disk store
+  ([Install, step 6](01-install.md#6-create-the-disk-store)), and start
+  again.
+
+### `container ... is gone; the session cannot be resumed`
+
+- **Next step:** something removed one of the session's containers. Run
+  `./sandbox export` to bring out what is left, then `./sandbox destroy`.
+
+### `there is no session` after a restart
+
+- **Safe check:** `ls /var/lib/agent-sandbox-store/`.
+- **Next step:** this can happen for a session started by version 2.0.0 as
+  first released, which kept its records where a restart erased them. If a
+  folder named after the session is listed, its files are still on the
+  store. Read them with `podman unshare ls
+  /var/lib/agent-sandbox-store/<session>/repo`, and copy out what you need
+  with `podman unshare cp -r /var/lib/agent-sandbox-store/<session>/repo
+  ~/rescued`. Only after that, `./sandbox destroy --all` removes what is
+  left. That command deletes **every** session.
+
+## Export and push
+
+### The export has none of the agent's work in it
+
+- **Symptom:** `export` prints that uncommitted changes `are NOT in this
+  bundle`, or the diff is empty.
+- **Next step:** only commits leave a session. Either
+  `./sandbox resume` and ask the agent to commit, or run
+  `./sandbox export --commit`, which saves everything uncommitted as one
+  commit under your name and then exports. The session must be running for
+  that; `resume` first if it is not.
+
+### `export --commit` refuses
+
+- **Symptom:** it says the workspace has another branch or `a detached
+  HEAD` checked out, `not the session branch`, and that nothing was
+  committed.
+- **Next step:** the agent switched branches. Go back in with
+  `./sandbox resume` and ask the agent to put its work on the session
+  branch (`agent/<session>`) and commit it there.
+
+### Export did not change my repository
+
+- **Next step:** it is not meant to. `export` writes a reviewed copy to
+  `~/agent-sandbox-out/<session>/repo.git`. `./sandbox push` is what sends
+  it on.
+
+### `push` refuses
+
+| The message mentions | Why | Next step |
 |---|---|---|
-| `held its workspace in memory, and this host has rebooted since` | There was no disk store, so the workspace was in memory, and a reboot emptied it. | Nothing to recover. `./sandbox destroy`, make the disk store, `run` again. |
-| `container ... is gone; the session cannot be resumed` | Something removed a container of the session (`podman rm`, `podman system reset`). | `./sandbox export` what is left, then `destroy`. |
-| `there is no session` after a reboot | The session was started by 2.0.0, which kept its records under `/run/user`, emptied at every reboot. | Its workspace is still on the store. Read it as your own user: `podman unshare ls /var/lib/agent-sandbox-store/<session>/repo`, and copy out what you need with `podman unshare cp -r ... ~/rescued`. Then `./sandbox destroy --all` removes what Podman still holds. |
+| `nothing has been exported ... yet` | `push` sends only what `export` has reviewed. | Run `./sandbox export` and read it first. |
+| `the secret scan did not pass (SCAN=not-run)` | gitleaks is missing or too old, so no secret scan ran. | Install it ([Install, step 7](01-install.md#7-install-gitleaks)), then `./sandbox export` again. |
+| `the secret scan did not pass (SCAN=failed)` | The scan found something that looks like a secret in the agent's commits. | Read the scan's findings in the export output. Do not push. Have the agent remove the secret in a new session, or discard the work. If the secret is real, revoke it. |
+| attribution | A commit carries AI attribution that export could not remove. | Have the agent redo the commit in a new session. |
+| `the agent rewrote history below the starting commit` | The branch no longer continues from where the session started. | Read the whole export carefully. The message names the exported repository, from which you can push by hand if that is really what you want. |
 
-## Time limit
+### `the session's git token is gone`
 
-There is none unless you give one: `--ttl 2h` at `run`, or `TTL=2h` in your
-settings file. At the deadline everything except the workspace is stopped:
-the agent's container is killed, and so are the proxy and the sidecar. The
-work is still there. `./sandbox export` works; `./sandbox shell` does not;
-`./sandbox resume` starts the session again, with a fresh deadline of the
-same length and the request budget counted from zero again (the sidecar
-counts in memory; see [09](09-sessions.md#coming-back-to-a-session)).
-
-## Export
-
-**The export has none of the agent's work in it**, or `export` prints
-`N uncommitted change(s) in the workspace are NOT in this bundle`. Only
-commits leave a session; files the agent wrote but did not commit stay in the
-workspace. Either ask the agent to commit (`./sandbox resume`, then "commit
-it"), or let export do it: `./sandbox export --commit` commits everything
-uncommitted in the workspace as one commit, "Uncommitted work at export",
-under your git identity, and then exports as usual. The agent container has
-to be running for that (`resume` if it is not), and the workspace has to
-have the **session branch checked out**: a commit lands wherever HEAD is,
-and export takes the session branch only, so with another branch or a
-detached HEAD `export --commit` refuses and commits nothing. Put the work on
-the session branch first, from `./sandbox shell` or by asking the agent.
-
-**Export did not change the repository I started from.** It is not meant
-to: `export` writes a reviewed copy to `~/agent-sandbox-out/<session>/repo.git`
-and nothing else. `./sandbox push` is what sends the branch to the address
-`run` was given (or a path's `origin`); `export`'s last lines say where.
-
-**`push` refuses: `SCAN=not-run`.** gitleaks is not installed on the host.
-Install it and run `./sandbox export` again.
-
-**`push` refuses: attribution.** A commit names an AI as its author or
-committer, which export cannot rewrite. Fix the commit in a new session, or
-amend it yourself in the exported repository.
-
-**`push` refuses: the agent rewrote history.** The branch no longer continues
-from the commit the session started at, so export had nothing sound to compare
-with and printed everything. Read it. If it is what you want, push by hand from
-the exported repository.
+- **Symptom:** a warning with those words, after a restart or a time limit.
+- **Next step:** the `--git-token` was held in memory and is forgotten. The
+  warning says `push` and `pr` will ask for one. Or collect the branch from
+  your workstation instead
+  ([Everyday use](02-everyday-use.md#send-the-work-to-github-or-gitlab)).
 
 ## The disk store
 
-Workspaces are kept on the **disk store** when the host has one: a filesystem
-of fixed size that an admin creates once. `./sandbox doctor` prints the
-commands when there is none, and [01 — Quickstart](01-quickstart.md) has them
-too. A store at `/var/lib/agent-sandbox-store` is found by itself; one
-anywhere else is named with `STORE=` in your settings file.
+### Doctor warns `no disk store is set up`
 
-- The store's size is the hard limit, shared by all sessions.
-- `--workspace-size` is one session's share. It is watched from the host every
-  30 seconds, and the session is stopped when it is passed.
-- The files stay on the store, across a reboot too, until `destroy`.
-- After a reboot the store must be mounted again; the line in `/etc/fstab`
-  does that. If it is not, `run` refuses: "an ordinary directory, not a
-  filesystem of its own".
+- **Safe check:** `df -h /var/lib/agent-sandbox-store`. The `Filesystem`
+  column should start with `/dev/loop`.
+- **Next step:** if it shows the VM's main disk, the store is not mounted.
+  As admin, run `sudo mount /var/lib/agent-sandbox-store` and read any
+  error. If the folder does not exist at all, do
+  [Install, step 6](01-install.md#6-create-the-disk-store).
 
-Without a store, or with `--workspace-driver memory`, the workspace is held in
-memory: nothing touches the disk and it is gone at a reboot, but it has to fit
-in the memory the host can spare.
+### `an ordinary directory, not a filesystem of its own`
 
-`--io-limit` (bytes per second written) works only with the store, and only if
-your user may set I/O limits; `doctor` checks.
+- **Symptom:** `run` or doctor refuses the store, often after a restart.
+- **Safe check (VM, admin):** `grep agent-sandbox-store /etc/fstab`. It
+  should print exactly one line.
+- **Next step:** the store did not mount at start-up. As admin,
+  `sudo mount /var/lib/agent-sandbox-store`. If no line was printed, the
+  `/etc/fstab` line from
+  [Install, step 6](01-install.md#6-create-the-disk-store) is missing.
 
-## macOS
+### The store belongs to someone else
 
-Podman on a Mac runs its containers inside a small Linux VM (`podman machine`).
-That is a second kernel between the agent and your Mac, which is good. There is
-no disk store on a Mac yet, so workspaces are held in memory, and the memory
-checks apply to the VM: one default session needs about 11 GB, so give the VM
-that with `podman machine set --memory 12288`, or lower `MEM` and
-`WORKSPACE_SIZE` in your settings.
+- **Symptom:** doctor says the disk store `belongs to uid ..., not to you`.
+- **Next step:** as admin, `sudo chown sandboxer: /var/lib/agent-sandbox-store`.
 
-## Cleaning up after a crash or a reboot
+## Updating
 
-A reboot does not end a session: `./sandbox resume` carries on with one
-whose workspace is on the disk store ([above](#getting-back-into-a-session)).
-To remove sessions instead:
+### `git pull` reports a conflict or local changes
+
+- **Safe check:** `git status` lists the files that differ.
+- **Next step:** if the files are under `images/`, `services/` or
+  `agents/`, they were rewritten by the update tools. Follow the order in
+  [Update agent-sandbox](06-maintenance.md#update-agent-sandbox), which
+  puts them back first. If other files are listed, you changed them; copy
+  them elsewhere before going on.
+
+### `upgrade` says `the CLI pins were not moved`
+
+- **Symptom:** `./sandbox upgrade` stops before rebuilding.
+- **Safe check:** read the lines above the message; they say what the
+  package registry answered.
+- **Next step:** nothing was changed. Try again later, or rebuild from the
+  recorded versions with `./sandbox upgrade --keep-clis`.
+
+### `there is no agent-sandbox image here yet`
+
+- **Next step:** nothing has been built yet, so there is nothing to
+  upgrade. `./sandbox run` builds what it needs.
+
+## Still stuck
+
+Collect these before asking for help. None of them contains a credential,
+but read them through before sharing, and remove anything private such as
+repository names.
 
 ```bash
-./sandbox destroy --all
+cat VERSION
+cat /etc/os-release
+podman --version
+./sandbox doctor
 ```
-
-removes everything carrying a session's label, and the session directories.
-After a reboot memory-backed workspaces are already gone; those on the disk
-store are still there until this command removes them.

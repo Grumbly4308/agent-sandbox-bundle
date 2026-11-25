@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Docs: rewritten for beginners, for a VM on Debian 13 or Ubuntu 26.04
+  LTS.** The README and the user guides were replaced by
+  [Install](docs/01-install.md), [Everyday use](docs/02-everyday-use.md),
+  [Credentials](docs/03-credentials.md),
+  [Network access](docs/04-network-access.md),
+  [Agents, toolchains and services](docs/05-agents-and-toolchains.md),
+  [Maintenance](docs/06-maintenance.md),
+  [Troubleshooting](docs/07-troubleshooting.md) and
+  [Reference](docs/09-reference.md). The threat model, the verification
+  record, this changelog and the archive are kept as they were. Entries
+  below that name "the quickstart", "02 — Egress", "04 — Monitoring",
+  "06 — Services" or "09 — Sessions" mean the pages of that time; their
+  links now lead to the page that covers the subject. The Fedora and macOS
+  instructions were dropped from the guides (the code paths remain), and
+  the Ubuntu steps are still unrun by the authors.
 - **`upgrade` moves the CLI pins.** It rebuilt the images from the version
   and hashes pinned in each `agents/<agent>/install.sh`, so a newer Claude
   Code or Codex never arrived until someone read three `npm view` outputs
@@ -23,7 +38,7 @@
 - **`resume` says that the request budget starts over.** The sidecar counts
   requests in memory, so starting it again (after a time limit, a reboot, or
   the agent ending its container) resets the count to zero. That was so but
-  unsaid; `resume` now says it, and [09](docs/09-sessions.md) and the threat
+  unsaid; `resume` now says it, and [the sessions guide](docs/02-everyday-use.md#get-back-into-a-session-resume) and the threat
   model (B24) state the contract: a cap per start of the sidecar, with the
   account's spend limit as the cap that always holds.
 - **Tests.** The launcher tests now run from outside the checkout, so a git
@@ -98,7 +113,7 @@
   credentials, both ways to get the work back to GitHub, tmux, reboots and
   updates. The Ubuntu and Fedora commands have not been run by the authors,
   and the page says so.
-- **Docs: sessions.** New [09 — Sessions](docs/09-sessions.md): one
+- **Docs: sessions.** New [09 — Sessions](docs/02-everyday-use.md#more-than-one-session): one
   repository after another, several side by side (`SANDBOX_SESSION`, what
   they share), another agent on the same repository, and two ways to have it
   carry on from the first agent's work with `--branch`: through the remote,
@@ -175,7 +190,7 @@ Barrier numbers refer to the register in
 | **M3** | The privilege preflight only warned. | `run` refuses as root, against a rootful or remote Podman, and without enforceable limits. No override (B29). |
 | **M4** | The `cannot sudo` test passed vacuously; no tests for DNS, swap, symlinks, the gateway or user namespaces. | `verify` attempts each bypass and treats "could not test" as a failure (`scripts/verify.sh`). Symlinks are handled at export, which never checks files out. |
 | **M5** | The memory-backed home was mode 0777. | The home directory is created 0700 inside the mount (B08). |
-| **M6** | Logs could not be shipped anywhere. | Logs go through Podman's log driver; [docs/04-monitoring.md](docs/04-monitoring.md) shows how to forward them. |
+| **M6** | Logs could not be shipped anywhere. | Logs go through Podman's log driver; [the maintenance guide](docs/06-maintenance.md#logs) shows how to forward them. |
 | **L1** | `destroy` left state behind. | Every object carries the session's label and all session files live in one directory; `destroy` removes both (B31). |
 | **L2** | No OpenCode. | `agents/opencode/`, API-key mode only. |
 | **L4** | gitleaks honoured a configuration written by the agent. | The scan uses the configuration shipped here and ignores allow-lists and ignore files in the tree (B27). |

@@ -1,130 +1,118 @@
 # agent-sandbox
 
-Run an AI coding agent (Claude Code, Codex, OpenCode) on a repository of yours
-inside a container that has none of your credentials, no route to the internet
-except a short allowlist, and no way to touch your files.
+agent-sandbox lets an AI coding assistant work on one of your code projects
+without trusting it with anything else.
 
-It assumes the agent is hostile from the first second, because a sentence
-hidden in a README or a web page can make it so, and asks what it can then
-reach. The answer: one throwaway container, one copy of one repository, a
-number of model requests you chose, and a short list of hosts.
+AI coding assistants ("agents") such as Claude Code and Codex read files, run
+commands and use the network. A hidden sentence in a web page or a README can
+turn a helpful agent into one that works for somebody else. agent-sandbox
+assumes that will happen and limits the damage. The agent runs inside a
+locked-down **container** (a walled-off group of programs) that has:
 
-> **Status: 2.0.0, verified on one real host.** Every barrier in the register
-> was attempted and held on Debian 13 with rootless Podman 5.4.2, against the
-> real vendors for Claude Code and Codex with subscriptions.
-> [08 — Verification](docs/08-verification.md) says exactly what was proven,
-> what was closed without a check, and what is still unproven (other hosts,
-> above all).
+- **one copy of one repository**, and none of your other files;
+- **none of your logins**: no model account login, no git token, no SSH key;
+- **no internet access** except a short list of sites you approve;
+- **a cap** on how many requests it may send to the AI model.
 
-## In one screen
+When the agent is done, you bring its work out, read it, and only then send
+it to GitHub or GitLab yourself.
 
-```bash
-./sandbox doctor                         # is this host safe to run on?
-scripts/pin-images.sh                    # first time: pin the base images
-./sandbox login                          # first time: store the model credential
-./sandbox run https://github.com/you/project.git
-./sandbox resume                         # back into the same session, any time later
-./sandbox export                         # bring the work out and read it
-./sandbox push                           # with your credentials, from a clean copy
-./sandbox destroy
-```
+> **Status: version 2.0.0, checked on one real machine.** Every protection
+> was tested on Debian 13 with rootless Podman 5.4.2 in October 2026.
+> Ubuntu 26.04 LTS has **not** been tested by this project.
+> [What has been verified](docs/08-verification.md) has the details.
 
-A session stays until you `destroy` it: through the agent exiting, through a
-reboot (with the disk store), and with no time limit unless you set one with
-`--ttl`. `resume` puts you back in. [09 — Sessions](docs/09-sessions.md) has
-the details.
+## Who this guide is for
 
-You need rootless Podman, git and bash, on Linux or macOS, and an account that
-cannot become root.
+Someone who wants to run an AI coding agent safely on a virtual machine (VM)
+and has little or no command-line experience. Every command is written out,
+and each step says what you should see.
 
-## What the host holds
+The guide covers two operating systems for the VM:
 
-The container holds no credential of yours. The host account that runs it is
-another matter: a kernel-bug breakout lands there and takes what it finds, so
-the less that account holds, the less a breakout is worth.
+- **Debian 13 "trixie"**: the system the project was tested on.
+- **Ubuntu 26.04 LTS**: same steps with small differences, not yet tested.
 
-- **The model token** is a one-year, inference-only token on an account you
-  dedicate to sandboxes. Stored in the OS keyring, or typed at each `run`.
-- **A git credential** is needed only for a private repository, and only on
-  the host. Do not put a personal SSH key or a broad token there. Either clone
-  on your workstation and send the code over SSH (`run` takes a path), or give
-  `run --git-token` a token for that one repository, held in memory for the
-  session and forgotten at `destroy`.
+## What you need before starting
 
-```bash
-./sandbox run https://github.com/you/private.git --git-token
-```
+- A new VM you can throw away: 4 CPU cores, 8 GB of memory, 50 GB of disk.
+- A computer with a web browser and an SSH client, to reach the VM.
+- A **dedicated** Claude or ChatGPT account (or an API key with a spending
+  limit) used only for the sandbox. Not your everyday account.
+- A code repository on GitHub or GitLab for the agent to work on.
 
-[03 — Credentials](docs/03-credentials.md#git-credentials) weighs the choices;
-the [quickstart](docs/01-quickstart.md#15-decide-how-the-work-gets-back-to-github) shows both.
+[Install](docs/01-install.md#1-what-you-need) has the full list.
 
-## More than one repository, more than one agent
+## Start here
 
-A session holds **one repository and one agent**, on purpose: that is what
-keeps a hostile agent in one repository away from the others. Everything
-else follows from making more sessions:
+Read these in order the first time.
 
-- **One repository after another:** `export`, `destroy`, `run` the next one.
-  The stored model credentials and the built images are reused; nothing else
-  carries over.
-- **Several at once:** one `run` each. Other commands then take
-  `SANDBOX_SESSION=<name>` to say which session they mean.
-- **Another agent on the same repository:** `run` it again with
-  `--agent codex` (or `claude`). To have it carry on from the first agent's
-  work, bring that work out first and name its branch with `--branch`:
-  - **A, through the remote:** `export` and `push` the first session, then
-    `run <repo-url> --agent codex --branch agent/<first session>`;
-  - **B, straight from the export, nothing pushed:** `export` the first
-    session, then
-    `run ~/agent-sandbox-out/<first session>/repo.git --agent codex --branch agent/<first session>`.
+| Step | Page | What it covers |
+|---|---|---|
+| 1 | [Install](docs/01-install.md) | From a new VM to a machine that is ready to run an agent |
+| 2 | [Everyday use](docs/02-everyday-use.md) | Start a session, check on it, get back into it, bring the work out, clean up |
+| 3 | [Maintenance](docs/06-maintenance.md) | Updates, backups, logs, changing credentials |
+| 4 | [Troubleshooting](docs/07-troubleshooting.md) | Symptoms, safe checks, and what to do next |
 
-[09 — Sessions](docs/09-sessions.md) has all of it, with what sessions side
-by side share and how to push the result of B.
+Look these up when you need them.
 
-## Read these
-
-| | |
+| Page | What it covers |
 |---|---|
-| [00 — Threat model](docs/00-threat-model.md) | What this protects, what it does not, and every barrier with its test. **Start here.** |
-| [01 — Quickstart](docs/01-quickstart.md) | From a brand-new Debian, Ubuntu or Fedora VM to a running agent, every command written out |
-| [02 — Egress](docs/02-egress.md) | The proxy and the allowlist |
-| [03 — Credentials](docs/03-credentials.md) | Why the agent never holds your login |
-| [04 — Monitoring](docs/04-monitoring.md) | Logs, and what they can and cannot tell you |
-| [05 — Agents and toolchains](docs/05-agents-and-toolchains.md) | Agent plug-ins, `--auto`, what is in the image |
-| [06 — Services](docs/06-services.md) | A database beside the agent |
-| [07 — Troubleshooting](docs/07-troubleshooting.md) | When it refuses, and why |
-| [08 — Verification](docs/08-verification.md) | What the real run proved, what it fixed, and what is still unproven |
-| [09 — Sessions](docs/09-sessions.md) | Several repositories, several agents, and handing work from one agent to another |
-| [CHANGELOG](CHANGELOG.md) | What changed from version 1, finding by finding |
-| [docs/archive/phase-b](docs/archive/phase-b/README.md) | The first run on a real host: plan, cards, results, logs |
+| [Credentials](docs/03-credentials.md) | Which logins and tokens exist, where each one is kept, how to revoke them |
+| [Network access](docs/04-network-access.md) | Which sites the agent can reach and how to add or remove one |
+| [Agents, toolchains and services](docs/05-agents-and-toolchains.md) | Choosing Claude Code, Codex or OpenCode; what is installed; databases |
+| [Reference](docs/09-reference.md) | Every command, option, setting and file location; known limitations |
 
-## How it is laid out
+Design and history, kept as written by the project.
 
-```
-sandbox                  the launcher: one bash file
-topology.sh              every flag each container, network and volume is created with
-seccomp/                 the system-call filter (generated by scripts/make-seccomp.sh)
-images/agent/            the agent's image and the few scripts inside it
-images/proxy/            the egress proxy (Squid)
-images/credsidecar/      holds the model credential so the agent never does
-images/gitrelay/         optional: lets the agent push one branch without holding a token
-agents/<name>/           one directory per agent: installer, launcher, allowlist, notes
-services/<name>/         databases and caches you can start beside the agent
-policy/                  the default allowlist, the never-allow list, export rules
-scripts/                 doctor, verify, export, allowlist handling
-extras/                  optional host-side auditing; running it all in a VM
-docs/                    these pages; docs/archive/ holds the record of the real run
-tests/                   everything that can be tested without a container runtime
-tests/phase-b/           the two scripts that need a real Podman: images, and the full cycle
+| Page | What it covers |
+|---|---|
+| [Threat model](docs/00-threat-model.md) | What the sandbox protects, what it does not, and every protection with its test |
+| [What has been verified](docs/08-verification.md) | What the real test run proved and what is still unproven |
+| [Changelog](CHANGELOG.md) | What changed, version by version |
+| [Archive of the first real run](docs/archive/phase-b/README.md) | The plan, results and logs of the October 2026 test |
+
+## The short version
+
+Once the VM is set up, working with an agent looks like this. Each command is
+explained in [Everyday use](docs/02-everyday-use.md).
+
+```bash
+./sandbox doctor      # check that this machine is safe to use
+./sandbox run https://github.com/<you>/<project>.git
+./sandbox resume      # get back into the session later
+./sandbox export      # bring the work out and read it
+./sandbox push        # send it to GitHub, from a clean copy
+./sandbox destroy     # remove the session
 ```
 
-## Tests
+Text in angle brackets, such as `<you>`, is a placeholder. Replace it,
+brackets included, with your own value.
+
+## What is in this repository
+
+```
+sandbox                  the launcher: the one program you run
+topology.sh              how each container, network and volume is created
+seccomp/                 the system-call filter for the agent's container
+images/                  how the container images are built
+agents/<name>/           one folder per agent: installer, launcher, notes
+services/<name>/         databases and caches that can run beside the agent
+policy/                  the default site allowlist and the export rules
+scripts/                 doctor, verify, export and other helpers
+extras/                  optional, untested: host auditing and VM recipes
+docs/                    the guides listed above
+tests/                   checks that need no container runtime
+```
+
+## For developers: running the tests
 
 ```bash
 make test
 ```
 
-runs every test that needs no container runtime. It proves what the code asks
-Podman for and how the host-side parts behave. It does not prove Podman does
-it: that is `./sandbox verify` on a real host, which
-[08 — Verification](docs/08-verification.md) records.
+This runs every test that needs no container runtime. It needs `make`,
+`bash`, `git`, `jq`, `shellcheck` and Node.js. It proves what the code
+asks Podman to do. It does not prove Podman does it; that is the job of
+`./sandbox verify` on a real host, recorded in
+[What has been verified](docs/08-verification.md).
