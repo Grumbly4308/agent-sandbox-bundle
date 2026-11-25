@@ -6,7 +6,7 @@ container that checks each request against a list of approved sites, the
 **allowlist**. Anything not on the list is refused.
 
 Commands on this page are typed on the **VM as `sandboxer`**, inside
-`~/agent-sandbox`. They are the same on Debian 13 and Ubuntu 26.04.
+`~/agent-sandbox`. They are the same on Debian 13, Ubuntu 26.04 and Fedora.
 
 ## What the proxy allows
 

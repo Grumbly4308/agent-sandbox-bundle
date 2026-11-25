@@ -6,7 +6,7 @@ credentials.
 
 Each block says where to type it: **VM, admin** (the account with `sudo`),
 **VM, sandboxer** (inside `~/agent-sandbox`), or **Workstation**. Unless a
-block names one system, it is the same on Debian 13 and Ubuntu 26.04.
+block names one system, it is the same on Debian 13, Ubuntu 26.04 and Fedora.
 
 ## A routine to follow
 
@@ -61,6 +61,12 @@ agent inside its container.
 
    The first line refreshes the list of available updates. The second
    installs them.
+
+   **VM, admin — Fedora:**
+
+   ```bash
+   sudo dnf upgrade -y
+   ```
 
 3. **VM, admin.** Restart the VM, so that a new kernel takes effect if the
    update brought one. Restarting when none arrived does no harm.

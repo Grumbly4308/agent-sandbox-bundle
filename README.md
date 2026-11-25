@@ -19,7 +19,8 @@ it to GitHub or GitLab yourself.
 
 > **Status: version 2.0.0, checked on one real machine.** Every protection
 > was tested on Debian 13 with rootless Podman 5.4.2 in October 2026.
-> Ubuntu 26.04 LTS has **not** been tested by this project.
+> Ubuntu 26.04 LTS, Fedora and macOS have **not** been tested by this
+> project.
 > [What has been verified](docs/08-verification.md) has the details.
 
 ## Who this guide is for
@@ -28,10 +29,15 @@ Someone who wants to run an AI coding agent safely on a virtual machine (VM)
 and has little or no command-line experience. Every command is written out,
 and each step says what you should see.
 
-The guide covers two operating systems for the VM:
+The guide covers these operating systems, each assumed to be freshly
+installed and unmodified:
 
 - **Debian 13 "trixie"**: the system the project was tested on.
 - **Ubuntu 26.04 LTS**: same steps with small differences, not yet tested.
+- **Fedora 41 or newer**: its own commands where they differ, not yet
+  tested.
+- **macOS**: a short section at the end of the install page, not yet
+  tested.
 
 ## What you need before starting
 
@@ -112,7 +118,9 @@ make test
 ```
 
 This runs every test that needs no container runtime. It needs `make`,
-`bash`, `git`, `jq`, `shellcheck` and Node.js. It proves what the code
+`bash`, `git`, `jq`, `shellcheck` and Node.js 22 or newer;
+[Reference](docs/09-reference.md#for-developers-what-the-tests-need) has the
+install commands. It proves what the code
 asks Podman to do. It does not prove Podman does it; that is the job of
 `./sandbox verify` on a real host, recorded in
 [What has been verified](docs/08-verification.md).

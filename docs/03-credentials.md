@@ -8,8 +8,8 @@ The rule behind everything here: **nothing that can log in as you is ever
 inside the agent's container.** No model login, no git token, no SSH key.
 
 Commands are typed on the **VM as `sandboxer`**, inside `~/agent-sandbox`,
-unless a block says **Workstation**. They are the same on Debian 13 and
-Ubuntu 26.04.
+unless a block says **Workstation**. They are the same on Debian 13,
+Ubuntu 26.04 and Fedora.
 
 ## The credentials at a glance
 

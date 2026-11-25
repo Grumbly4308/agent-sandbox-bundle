@@ -5,7 +5,7 @@ agent, what software is installed beside it, and whether a database runs
 next to it.
 
 Commands are typed on the **VM as `sandboxer`**, inside `~/agent-sandbox`.
-They are the same on Debian 13 and Ubuntu 26.04.
+They are the same on Debian 13, Ubuntu 26.04 and Fedora.
 
 ## Choosing an agent
 

@@ -7,13 +7,17 @@ something has not been tested on a real machine, it says so.
 
 | Requirement | Value | Where it comes from |
 |---|---|---|
-| Operating system for the VM | Debian 13 "trixie" (tested) or Ubuntu 26.04 LTS (not tested) | [What has been verified](08-verification.md) |
+| Operating system | Debian 13 "trixie" (tested); Ubuntu 26.04 LTS, Fedora 41 or newer, macOS (none of the three tested). Each assumed freshly installed and unmodified. | [What has been verified](08-verification.md) |
 | Podman | 4.4 or newer, running rootless (as an ordinary user), on the same machine | `scripts/doctor.sh`. 5.4.2 is the only version that was run. |
 | Podman network backend | `netavark` | `scripts/doctor.sh` |
 | Resource control | cgroup v2 with `cpu`, `memory` and `pids` delegated to the user | `scripts/doctor.sh` |
 | Account | An ordinary user that is not `root`. No `sudo` is strongly advised; doctor warns otherwise. | `scripts/doctor.sh` |
 | Spare user numbers | The account's ranges in `/etc/subuid` and `/etc/subgid` must reach 61003 | `scripts/doctor.sh` |
 | `git` | Installed | `scripts/doctor.sh` |
+| `bash`, `jq`, `openssl`, `curl` | Installed; used by the launcher. `jq` and `curl` are also what `upgrade` uses to look up new agent versions when `npm` is absent. | `sandbox`, `scripts/pin-clis.sh` |
+| `ip` (package `iproute2` or `iproute`) | Optional; used to avoid network ranges the machine already uses | `sandbox` |
+| Python 3 with GObject bindings, `gnome-keyring`, `busctl` | Only for the keyring | `scripts/keyring-unlock.py`, `sandbox` |
+| `gh` or `glab` | Optional; lets `pr` open the request itself | `sandbox` |
 | gitleaks | 8.18 or newer; needed for `push` and `pr` | `scripts/doctor.sh` |
 | Keyring tool | `secret-tool`; optional | `scripts/doctor.sh` |
 | VM size | 4 CPU cores, 8 GB memory, 50 GB disk | The machine used for the project's test had 8 GB and a 20 GB store |
@@ -163,6 +167,34 @@ Containers of a session are named `<session>-agent`, `<session>-proxy`,
 `<session>-gitrelay` and `<session>-svc-...`. Each carries the label
 `agent-sandbox.session`.
 
+## For developers: what the tests need
+
+`make test` needs `make`, `bash`, `git`, `jq`, `shellcheck` and Node.js
+**22 or newer** (`tests/sidecar/run.sh` refuses anything older). None of
+them is needed to use the sandbox. Without `shellcheck`, the lint step and
+the tests under `tests/images` and `tests/verify` fail.
+
+**Debian 13 and Ubuntu 26.04:**
+
+```bash
+sudo apt install -y make shellcheck nodejs jq git
+```
+
+**Fedora:**
+
+```bash
+sudo dnf install -y make ShellCheck nodejs jq git
+```
+
+These package names are the ones in the project's own test plan.
+
+> **Open question.** The project's record of its Debian 13 test machine
+> lists Node.js 20 there, which is older than the sidecar tests accept. If
+> `node --version` prints a number below 22 after the command above, those
+> tests stop with `Node 22 or newer is needed`, and Node.js has to come
+> from somewhere other than the system's package. This guide does not
+> cover that.
+
 ## Known limitations
 
 These are stated by the project in
@@ -177,8 +209,17 @@ was written.
   (`.github/workflows/ci.yml`); they do not test the protections.
 - **Debian 13 is the only system on which the protections were tested**,
   with Podman 5.4.2, on an x86-64 machine with 8 GB of memory.
-- The code also has paths for Fedora with SELinux and for macOS. Neither is
-  covered by this guide, and macOS is entirely untested.
+- **Fedora and macOS have not been tested.** The Fedora commands and the
+  macOS section come from the project's earlier notes. On Fedora, SELinux
+  confinement of the containers (barrier B05) is the part with no real run
+  behind it. On macOS everything is unproven, the Keychain in particular,
+  and there is no disk store.
+- **The package lists assume an unmodified system** and were extended for
+  that (`libpam-systemd`, `adduser`, `iproute2`, `procps`, `nano`,
+  `software-properties-common`; on Fedora `tar`, `gzip`, `iproute`,
+  `procps-ng`, `nano`, `e2fsprogs`, `util-linux`). The additions were
+  chosen by reading which programs the scripts and these guides call. They
+  have not been installed on any of the systems.
 - On Debian and Ubuntu, one optional protection layer (SELinux
   confinement, barrier B05) is absent. Doctor reports this as a warning.
 
@@ -216,9 +257,10 @@ These could not be settled from the repository and need the project
 owner's review.
 
 1. **The download address.** [Install, step 11](01-install.md#11-download-agent-sandbox)
-   uses `https://github.com/Grumbly4308/agent-sandbox-bundle.git`, taken
-   from the previous guide. The working copy this guide was written in had
-   no remote address configured, so it could not be confirmed.
+   uses `https://gitlab.nightadapt.org/vbox_code/agent-sandbox-bundle`, as
+   given by the project owner. It was not contacted while writing this
+   guide. If the repository is private, a new VM cannot download it without
+   a login, and this guide does not cover that case.
 2. **Ubuntu 26.04 package names.** The package list is the one written for
    Ubuntu 24.04 and newer. Whether every package has the same name on
    26.04, and whether `universe` still needs to be switched on, was not

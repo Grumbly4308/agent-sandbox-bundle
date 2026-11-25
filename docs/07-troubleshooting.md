@@ -18,9 +18,9 @@ It prints one line per check and, under each `FAIL`, a `fix:` line.
 > an entry here does not match what you see, stop and ask for help with the
 > exact message.
 
-Unless an entry names one system, it applies to both Debian 13 and Ubuntu
-26.04. The failures the project met on its first real run, with causes and
-fixes, are recorded in
+Unless an entry names one system, it applies to Debian 13, Ubuntu 26.04
+and Fedora alike. The failures the project met on its first real run, with
+causes and fixes, are recorded in
 [the archive](archive/phase-b/results.md).
 
 ## Contents
@@ -34,6 +34,7 @@ fixes, are recorded in
 - [Export and push](#export-and-push)
 - [The disk store](#the-disk-store)
 - [Updating](#updating)
+- [Fedora and macOS](#fedora-and-macos)
 
 ---
 
@@ -71,7 +72,8 @@ fixes, are recorded in
 
 - **Symptom:** doctor says `Podman ... is too old (4.4 or newer is needed)`.
 - **Safe check:** `podman --version` and `cat /etc/os-release`.
-- **Next step:** use a VM with Debian 13 or Ubuntu 26.04. Do not install
+- **Next step:** use a VM with Debian 13, Ubuntu 26.04 or Fedora 41 or
+  newer. Do not install
   Podman from an unofficial source to get around this.
 
 ### Podman uses the cni network backend
@@ -148,7 +150,8 @@ fixes, are recorded in
 
 - **Symptom:** `no SELinux on this host, and rootless Podman applies no
   AppArmor profile: barrier B05 is absent here`.
-- **Next step:** none. This is expected on Debian and Ubuntu. It means one
+- **Next step:** none. This is expected on Debian and Ubuntu, and does not
+  appear on Fedora, where SELinux is on. It means one
   optional extra layer is not present; the others do not depend on it.
 
 ## The keyring and `login`
@@ -451,6 +454,38 @@ passed", "the VM restarted" and "I closed the terminal".
 
 - **Next step:** nothing has been built yet, so there is nothing to
   upgrade. `./sandbox run` builds what it needs.
+
+## Fedora and macOS
+
+Neither has been run by the project, so these entries come from the code
+and the project's notes rather than from experience.
+
+### Fedora: the workspace cannot be written, `Permission denied`
+
+- **Safe check (VM, admin):** `ls -dZ /var/lib/agent-sandbox-store`. The
+  label should contain `container_file_t`.
+- **Next step:** if it does not, run the two Fedora-only lines in
+  [Install, step 6](01-install.md#6-create-the-disk-store).
+
+### Fedora: `ssh sandbox` is refused although the key file is there
+
+- **Next step:** as admin, `sudo restorecon -R /home/sandboxer/.ssh`
+  ([Install, step 4](01-install.md#4-create-the-sandbox-account)).
+
+### macOS: `run` says the session does not fit in memory
+
+- **Safe check:** `podman machine list` shows how much memory Podman's VM
+  has.
+- **Next step:** workspaces are held in memory on a Mac, so one default
+  session needs about 11 GB. Give the VM that with
+  `podman machine set --memory 12288` (stop the machine first with
+  `podman machine stop`, then start it again), or lower `MEM` and
+  `WORKSPACE_SIZE` in your [settings](09-reference.md#settings).
+
+### macOS: doctor fails because a disk store is set
+
+- **Next step:** there is no disk store on a Mac yet. Remove the `STORE`
+  line's value from your settings file, as the `fix:` line says.
 
 ## Still stuck
 

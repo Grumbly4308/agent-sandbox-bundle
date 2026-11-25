@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **Docs: rewritten for beginners, for a VM on Debian 13 or Ubuntu 26.04
-  LTS.** The README and the user guides were replaced by
+- **Docs: rewritten for beginners, for a freshly installed VM on Debian 13,
+  Ubuntu 26.04 LTS or Fedora.** The README and the user guides were replaced by
   [Install](docs/01-install.md), [Everyday use](docs/02-everyday-use.md),
   [Credentials](docs/03-credentials.md),
   [Network access](docs/04-network-access.md),
@@ -14,9 +14,11 @@
   record, this changelog and the archive are kept as they were. Entries
   below that name "the quickstart", "02 — Egress", "04 — Monitoring",
   "06 — Services" or "09 — Sessions" mean the pages of that time; their
-  links now lead to the page that covers the subject. The Fedora and macOS
-  instructions were dropped from the guides (the code paths remain), and
-  the Ubuntu steps are still unrun by the authors.
+  links now lead to the page that covers the subject. The package
+  lists were extended so that an unmodified system gets everything the
+  sandbox calls; the Ubuntu, Fedora and macOS steps are still unrun by the
+  authors. The download address is now
+  `https://gitlab.nightadapt.org/vbox_code/agent-sandbox-bundle`.
 - **`upgrade` moves the CLI pins.** It rebuilt the images from the version
   and hashes pinned in each `agents/<agent>/install.sh`, so a newer Claude
   Code or Codex never arrived until someone read three `npm view` outputs

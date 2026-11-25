@@ -6,7 +6,7 @@ work out, and remove it.
 
 All commands on this page are typed on the **VM as `sandboxer`**, inside the
 folder `~/agent-sandbox`, unless a block says **Workstation**. They are the
-same on Debian 13 and Ubuntu 26.04.
+same on Debian 13, Ubuntu 26.04 and Fedora.
 
 ## Words used on this page
 
