@@ -37,3 +37,22 @@ static:
         umask 022
         make test
       fi
+
+# Scan every commit in the repository's history for secrets, with the same
+# rules export uses (policy/gitleaks.toml). It does not block yet: the tests
+# hold fake credentials on purpose, and the first runs will show which of
+# them it reports.
+secret-history:
+  tags:
+    - docker-shell
+    - linux
+  image:
+    name: zricethezav/gitleaks:v8.30.1
+    entrypoint: [""]
+  variables:
+    # The whole history, not the usual shallow copy.
+    GIT_DEPTH: "0"
+  script:
+    # --redact: a finding's value is never printed in the job log.
+    - gitleaks detect --source . --config policy/gitleaks.toml --redact --no-banner
+  allow_failure: true
