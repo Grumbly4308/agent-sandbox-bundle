@@ -53,6 +53,7 @@ secret-history:
     # The whole history, not the usual shallow copy.
     GIT_DEPTH: "0"
   script:
-    # --redact: a finding's value is never printed in the job log.
-    - gitleaks detect --source . --config policy/gitleaks.toml --redact --no-banner
+    # --verbose lists each finding (rule, file, commit); without it only the
+    # count is shown. --redact keeps the value itself out of the job log.
+    - gitleaks detect --source . --config policy/gitleaks.toml --redact --verbose --no-banner
   allow_failure: true
