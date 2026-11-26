@@ -69,8 +69,8 @@ Every block says where to type it:
 
 | Resource | Amount | Why |
 |---|---|---|
-| Memory | **12 GB** for one session with the standard settings | One session may use up to 6.5 GB, and that much must be *free* when it starts. On the project's 8 GB test machine only 6.3 GB was free, so the test ran with smaller settings. |
-| Memory, smaller option | **8 GB**, with the smaller settings at the end of step 9 | That is what the project's test used: 3.5 GB per session. |
+| Memory | **12 GB** for one session with the standard settings | One session may use up to 6.5 GB, and the system needs memory of its own. `run` refuses a session when the limits of all running sessions together are more than the VM's memory. |
+| Memory, smaller option | **8 GB**, with the smaller settings at the end of step 9 | That is what the project's test used: 3.5 GB per session, because only 6.3 GB of its 8 GB was free. Two such sessions fit in 8 GB. |
 | Processor cores | **2 or more** | The agent is given 2 by default. |
 | Disk | **50 GB** | 20 GB becomes the store for the agents' work. The rest holds the system and the container images. This figure is the one in the project's own VM examples; the images' exact size is not recorded. |
 
@@ -491,7 +491,7 @@ fix there, come back and run `./sandbox doctor` again.
 | `your subordinate UID range does not reach 61003` (or `GID`) | The account has no spare user numbers, or too few. See [Troubleshooting](07-troubleshooting.md#the-subordinate-range-does-not-reach-61003). |
 | `Podman uses the '...' network backend, not netavark` | See [Troubleshooting](07-troubleshooting.md#podman-does-not-use-netavark). |
 | `Podman ... is too old` | The operating system is older than this guide covers. |
-| `the session may use up to ... of memory and this host has ... available` | The VM has too little free memory for the standard settings. Use the smaller settings below. |
+| `the session may use up to ... of memory and running sessions already hold ...` | The VM's memory is smaller than one session with the standard settings. Use the smaller settings below. |
 
 The three commands for the first row, **VM, as admin:**
 
@@ -526,7 +526,10 @@ its containers from writing crash files, whatever this setting is.
 
 ### Smaller settings for a VM with 8 GB
 
-Skip this if the doctor's `memory:` line is `ok`.
+Skip this if the VM has 12 GB or more.
+
+With 8 GB, one session with the standard settings passes the doctor's
+check but leaves the system very little, and a second session is refused.
 
 These are the settings the project's own test used. They reduce a session
 from 6.5 GB to 3.5 GB by giving the agent 2 GB of working memory instead of
@@ -539,8 +542,9 @@ printf '%s\n' MEM=2g TMP_SIZE=512m HOME_SIZE=512m >> ~/.config/agent-sandbox/set
 ./sandbox doctor
 ```
 
-**You should see:** a line `ok    memory: the session may use up to 3.5 GB`
-followed by how much is available.
+**You should see:** a line starting
+`ok    memory: the session may use up to 3.5 GB`, followed by what running
+sessions hold and the VM's total.
 
 ## 10. Optional: create a keyring
 

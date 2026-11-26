@@ -392,9 +392,11 @@ Put the name in front of the command:
 SANDBOX_SESSION=<session> ./sandbox export
 ```
 
-Sessions side by side share the VM's memory (6.5 GB each with the standard
-settings; `run` refuses a session that does not fit), the disk store, and
-your model account.
+Sessions side by side share the VM's memory, the disk store, and your
+model account. Each may use 6.5 GB with the standard settings. `run`
+refuses a session when the limits of all running sessions together are
+more than the VM's memory; see
+[Troubleshooting](07-troubleshooting.md#starting-a-session).
 
 ## Have a second agent continue the first one's work
 

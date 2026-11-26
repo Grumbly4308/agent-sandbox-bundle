@@ -23,6 +23,7 @@
 #   FAKE_PODMAN_IDMAP="0:1 "         ... this id mapping (default "0:1 1:65536 ")
 #   FAKE_PODMAN_SELINUX=true         ... SELinux enabled (default false)
 #   FAKE_PODMAN_MEMFREE=N            ... this much free memory, in bytes
+#   FAKE_PODMAN_MEMTOTAL=N           ... this much memory in all, in bytes
 #   FAKE_PODMAN_SUBNETS="10.201.0.0/24 ..."  networks that exist already
 #   FAKE_PODMAN_IMAGES=absent        no image exists until `build` or `pull`
 #   FAKE_PODMAN_FAIL="start"         these subcommands fail (space separated;
@@ -132,6 +133,7 @@ render_info() {
   out="${out//'{{.Host.CgroupControllers}}'/[$controllers]}"
   out="${out//'{{.Host.Security.SELinuxEnabled}}'/${FAKE_PODMAN_SELINUX:-false}}"
   out="${out//'{{.Host.MemFree}}'/${FAKE_PODMAN_MEMFREE:-68719476736}}"
+  out="${out//'{{.Host.MemTotal}}'/${FAKE_PODMAN_MEMTOTAL:-68719476736}}"
   out="${out//'{{range .Host.IDMappings.UIDMap}}{{.ContainerID}}:{{.Size}} {{end}}'/${FAKE_PODMAN_IDMAP-0:1 1:65536 }}"
   out="${out//'{{range .Host.IDMappings.GIDMap}}{{.ContainerID}}:{{.Size}} {{end}}'/${FAKE_PODMAN_IDMAP-0:1 1:65536 }}"
   case "$out" in *'{{'*) fail "info: a template field this fake does not know: $out" ;; esac
@@ -202,7 +204,7 @@ case "$command" in
     name="$(option_value --name "$@")"
     [ -n "$name" ] || fail "create without --name"
     [ ! -e "$state/containers/$name" ] || fail "the container name \"$name\" is already in use"
-    printf 'label=%s\nstatus=created\n' "$(option_value --label "$@")" > "$state/containers/$name"
+    printf 'label=%s\nstatus=created\nmemory=%s\n' "$(option_value --label "$@")" "$(option_value --memory "$@")" > "$state/containers/$name"
     # Real Podman copies the caller's proxy variables into a new container.
     # Note here whether any were set, so a test can check the launcher
     # removed them.
@@ -219,7 +221,8 @@ case "$command" in
       status=exited
       if [ "$command" = start ]; then status=running; fi
       label="$(sed -n 's/^label=//p' "$state/containers/$name")"
-      printf 'label=%s\nstatus=%s\n' "$label" "$status" > "$state/containers/$name"
+      memory="$(sed -n 's/^memory=//p' "$state/containers/$name")"
+      printf 'label=%s\nstatus=%s\nmemory=%s\n' "$label" "$status" "$memory" > "$state/containers/$name"
     done
     ;;
 
@@ -250,8 +253,20 @@ case "$command" in
   inspect)
     format="$(option_value --format "$@")"
     name="$(last_arg "$@")"
-    [ "$format" = '{{.State.Running}}' ] || fail "inspect: a format this fake does not know: $format"
     [ -e "$state/containers/$name" ] || fail "no such object: $name"
+    if [ "$format" = '{{.HostConfig.Memory}}' ]; then
+      # 0 is what Podman reports for a container with no limit.
+      # In bytes, whichever way --memory was written (16m, 201326592).
+      memory="$(sed -n 's/^memory=//p' "$state/containers/$name")"
+      case "$memory" in
+        *k) memory=$(( ${memory%k} * 1024 )) ;;
+        *m) memory=$(( ${memory%m} * 1024 * 1024 )) ;;
+        *g) memory=$(( ${memory%g} * 1024 * 1024 * 1024 )) ;;
+      esac
+      printf '%s\n' "${memory:-0}"
+      exit 0
+    fi
+    [ "$format" = '{{.State.Running}}' ] || fail "inspect: a format this fake does not know: $format"
     if [ "$(sed -n 's/^status=//p' "$state/containers/$name")" = running ]; then echo true; else echo false; fi
     ;;
 
