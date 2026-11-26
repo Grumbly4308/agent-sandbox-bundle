@@ -16,7 +16,7 @@ make_root
 make_repo "$T/src"
 export SANDBOX_TEST_ANTHROPIC_KEY="sk-ant-test-0123456789"
 doctor() { "$ROOT/scripts/doctor.sh" "$@"; }
-run() { "$ROOT/sandbox" run "$T/src" "$@" </dev/null; }
+run() { "$ROOT/sandbox" run "$T/src" </dev/null; }
 sessions() { find "$SANDBOX_STATE_DIR" -maxdepth 1 -name 'asb-*' | wc -l | tr -d ' '; }
 
 # A host of <total> MB with <available> MB free, as /proc/meminfo would say.
@@ -55,7 +55,7 @@ for value in 9 0 05 1.5 x ''; do
 done
 
 # Podman cannot say what is running: that is not "nothing is running".
-FAKE_PODMAN_FAIL=ps says "a listing that fails is a refusal" "could not list the running sessions" doctor --memory 1
+FAKE_PODMAN_FAIL="ps" says "a listing that fails is a refusal" "could not list the running sessions" doctor --memory 1
 
 # No /proc/meminfo (macOS): Podman's machine is asked.
 export SANDBOX_MEMINFO="$T/absent"
