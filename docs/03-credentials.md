@@ -1,201 +1,285 @@
-# 03 — Credentials
+# Credentials
 
-The best-protected secret is one that was never in the container. Nothing that
-can log in as you is ever inside the agent's container: no model login, no git
-token, no SSH key (barrier B15 in the [threat model](00-threat-model.md)).
+A **credential** is anything that proves who you are to a service: a
+password, a login, a token, a key. This page lists the credentials
+agent-sandbox deals with, where each one is kept, and how to replace or
+cancel one.
 
-## How the agent talks to the model without holding the login
+Commands are typed on the **VM, as `sandboxer`, inside `~/agent-sandbox`**,
+unless a block says **Workstation**. They are the same on Debian 13 and
+Ubuntu 26.04.
+
+## The short version
+
+- **The agent never holds a credential of yours.** It is given a
+  placeholder that is worth nothing.
+- **The VM may hold two:** the model credential and, if you choose, a git
+  token for one repository.
+- **You decide whether the VM stores the model credential** between
+  sessions (in a keyring) or asks for it each time.
+
+| Credential | Used for | Where it is | Until |
+|---|---|---|---|
+| Model credential | Requests to the AI model | In the keyring, or typed at each start. During a session, in the memory of one helper container. | You delete it |
+| Keyring password | Opening the keyring after a restart | With you. Not on the VM. | You make a new keyring |
+| Git token (optional) | Copying one repository and pushing to it | In memory on the VM | The session is destroyed, its time limit passes, or the VM restarts |
+| Your SSH key | Logging in to the VM | On your workstation | — |
+
+> **Warning.** Type or paste a real credential only at a prompt the sandbox
+> shows before the agent starts. Those prompts show nothing as you type.
+> Never put a credential in a file, a chat, an email or a command line, and
+> never type one into the agent's screen.
+
+## How the agent uses the model without your login
 
 ```
-agent  ──dummy token──►  credential sidecar  ──real token──►  proxy  ──►  vendor
+agent  --placeholder-->  credential sidecar  --real credential-->  proxy  -->  model provider
 ```
 
-- The agent's CLI is given a **dummy** token and a base URL that points at the
-  sidecar.
-- The **sidecar** is a separate container. It throws the dummy away, puts the
-  real token on the request, and sends it to exactly one place: the vendor's
-  API, through the proxy (barrier B22).
-- The agent cannot reach the vendor itself. The proxy allows the vendor's hosts
-  from the sidecar's address only (B21).
+- The agent's program is started with a placeholder and told to send its
+  model requests to the **credential sidecar**, a small helper container.
+- The sidecar swaps the placeholder for the real credential and forwards
+  the request to the model provider.
+- The agent itself is not allowed to reach the model provider.
+- The sandbox hands the real credential to the sidecar when a session
+  starts. It is not written to a file or placed in the agent's container.
 
-The sidecar also:
+The sidecar also counts requests and refuses more once the session's
+**budget** is used up (500 by default; `--budget` changes it).
 
-- forwards only the API paths the CLI uses, and refuses request features that
-  would make the vendor's servers fetch a URL or connect to an MCP server on
-  the agent's behalf (B23). Web search is let through;
-- counts model requests and stops at `--budget` (B24). This is a count, not a
-  spend limit;
-- logs every request, including web search queries (B25);
-- never answers "unauthorised" to the agent, because the CLIs react to that by
-  trying to refresh a login they do not have.
+> **Warning.** The budget counts requests, not money. It also starts again
+> from zero whenever a stopped session is resumed. The only limit on
+> spending is the one you set on the account itself.
 
-The real token reaches the sidecar on standard input when a session starts. It
-is never in an environment variable, a command line, a file on your disk or the
-session directory, and it is gone when the container is.
+## Which login to use
 
-For Codex with a subscription the agent talks to the sidecar in HTTPS, because
-Codex refuses a ChatGPT backend that is not. `run` makes a new key and a
-certificate for the sidecar's address at every start, with `openssl` on your
-host, and pipes both in the same way. The key exists only in that pipe and in
-the sidecar's memory. The agent is given the certificate alone, and is told to
-trust it (`CODEX_CA_CERTIFICATE`); the session directory keeps a copy for
-`shell` and `verify`. Every other agent's sidecar is plain HTTP, on the
-session's internal network.
+To let the agent talk to the AI model, you give the sandbox a login:
+either a Claude or ChatGPT subscription, or an API key. Any account works.
+Nothing in the sandbox checks which account it is.
 
-> **Proven against the real vendors on 2026-10-10** for Claude Code with a
-> subscription (F1) and Codex with a subscription (F2): both started with a
-> dummy credential and answered through the sidecar. The API-key paths
-> (Claude, Codex, OpenCode) have run against a mock only and were closed
-> without a check; see [08 — Verification](08-verification.md).
+Two things are worth doing with whichever login you use:
 
-## Which credential, for which agent
+- Know where its spending limit is set. The sandbox does not limit money;
+  the plan or the API key's spending cap does.
+- Know how to revoke it. See
+  [Revoke or replace a credential](#revoke-or-replace-a-credential).
 
-| Agent | `--auth oauth` (subscription) | `--auth apikey` |
+## Which credential each agent takes
+
+| Agent | `--auth oauth` (subscription, the default) | `--auth apikey` |
 |---|---|---|
-| Claude Code | A one-year token limited to model requests, from `claude setup-token` | An API key |
-| Codex | Your ChatGPT login; only short-lived access tokens reach the sidecar | An API key |
-| OpenCode | **Not available.** OpenCode cannot legitimately use a Claude or ChatGPT subscription login | An API key |
+| `claude` (Claude Code) | A token printed by `claude setup-token` | An Anthropic API key |
+| `codex` (Codex) | Your ChatGPT login, as the file `auth.json` | An OpenAI API key |
+| `opencode` (OpenCode) | Refused | An Anthropic API key |
 
-Each agent's `agents/<name>/auth.md` has the details.
+What has been run against the real services: Claude Code with a
+subscription, and Codex with a subscription. Every API-key route, and
+OpenCode as a whole, have only been run against a stand-in.
+
+## Store a model credential
+
+Storing needs the keyring from
+[Install, step 10](01-install.md#10-optional-create-a-keyring). Without a
+keyring, skip this section: `./sandbox run` asks for the credential itself.
 
 ### Claude Code with a subscription
 
-```bash
-claude setup-token        # on any machine where you are signed in with the sandbox account
-./sandbox login           # paste the token it printed
-```
+1. **Workstation,** where Claude Code is installed and signed in with the
+   account you want to use:
 
-The token is valid for a year and can do one thing: make model requests. There
-is nothing to refresh, so a session cannot lose its login half-way through, and
-several sessions can share it.
+   ```bash
+   claude setup-token
+   ```
 
-### Codex with a ChatGPT plan
+   Copy the token it prints. The sandbox describes it as valid for one year
+   and able to make model requests and nothing else.
 
-```bash
-codex login               # on the host, with the sandbox account
-./sandbox login --agent codex
-```
+2. **VM, as sandboxer:**
 
-A ChatGPT login is a pair: an access token that lasts about ten days and a
-refresh token that can be used once to get the next pair. The refresh token
-**never enters a container**. A small background process on your host renews
-the pair before it runs out, writes the new one to your keyring, and pipes
-only the new access token to the sidecar. It takes a lock first, so two
-sessions never spend the same refresh token.
+   ```bash
+   ./sandbox login
+   ```
 
-This path is the least proven part of the design: the renewal request has not
-yet been made against the real service.
+   At `Paste that token:`, paste and press Enter.
+
+**You should see:** `Stored in your OS keyring as agent-sandbox / claude /
+oauth.`
 
 ### An API key
+
+Create the key in the provider's console. Then:
 
 ```bash
 ./sandbox login --agent claude --auth apikey
 ```
 
-Use a key from a **dedicated workspace with a spend cap**. With an API key the
-request budget limits how many requests are made, not what they cost.
+Use `--agent codex` or `--agent opencode` for those agents. At
+`Paste the API key for <agent>:`, paste and press Enter.
 
-## Three things to do with the account
+Start sessions for that agent with the same two options:
 
-`./sandbox login` prints these every time, because they matter more than the
-mechanism:
+```bash
+./sandbox run <repository> --agent claude --auth apikey
+```
 
-1. **Use a dedicated account for sandboxes.** A subscription login is a login
-   to the whole account.
-2. **Switch off extra usage** (overage billing) on it. Then the most an agent
-   can spend is the plan you already paid for.
-3. **Know how to revoke it.** The command prints the steps for the credential
-   you just stored.
+### Codex with a ChatGPT subscription
 
-## Where the credential rests
+> **Partly tested.** A Codex subscription session ran on the project's test
+> machine. The automatic renewal of the login described below has never
+> been observed against the real service.
 
-In your OS keyring: `secret-tool` on Linux, the Keychain on macOS. Not in this
-repository, not in a file the tool wrote. `./sandbox doctor` warns if no
-keyring tool is installed, or if the keyring is missing or locked; in any of
-those cases you are asked for the credential at each `run`.
+Codex's login is a file named `auth.json`, written by the Codex program
+when you sign in. The sandbox stores the whole file in the keyring. During
+a session it gives the helper container only a short-lived part of it, and
+renews the login from the VM when it is about to run out.
 
-On Linux the keyring is created and unlocked by your desktop login. The
-headless account the quickstart recommends has no desktop, so it starts with no
-keyring and no way to make one: gnome-keyring does both through a graphical
-prompt. `scripts/keyring-unlock.py` does it over D-Bus instead, with a
-password you choose. The keyring then stays open until the daemon stops (a
-reboot). After that, `run`, `resume` and `login` find it locked and run the
-script for you at the terminal: you type the keyring's password, and they go
-on. Without a terminal (a script piping the credential in) nothing is asked
-and `run` reads the credential from standard input as before.
+This choice needs the keyring. There is no "type it each time" alternative.
 
-Be clear about what the keyring buys. It keeps the token out of files,
-environments, command lines and shell history, and encrypted at rest (a VM
-snapshot or a copied disk image gets nothing). It is **not** a barrier against
-a breakout: the daemon runs as your user, unlocked, because `run` needs it;
-and at `run` the token is in the launcher's memory and in the sidecar
-container regardless. What limits the damage there is the token itself, which
-can only make model requests, on an account you chose for the purpose. On a
-headless host where the per-boot unlock is a nuisance, skipping the keyring
-and typing the token at each `run` is an equally sound choice, not a
-degraded one; `login` is then simply not used.
+1. **Workstation,** where the Codex program is installed: sign in with
+   `codex login`. It writes the file `~/.codex/auth.json`.
 
-A keyring is only as safe as the account it belongs to. That is one more reason
-for the ordinary, no-`sudo` account in the [quickstart](01-quickstart.md).
+2. **Workstation.** Copy the file to the VM:
+
+   ```bash
+   scp ~/.codex/auth.json sandboxer@<vm-address>:codex-auth.json
+   ```
+
+3. **VM, as sandboxer:**
+
+   ```bash
+   ./sandbox login --agent codex
+   ```
+
+   At `Path to that file`, type `/home/sandboxer/codex-auth.json` and press
+   Enter.
+
+   **You should see:** `Stored in your OS keyring as agent-sandbox / codex /
+   oauth.`
+
+4. **VM, as sandboxer.** Delete the copied file:
+
+   ```bash
+   rm ~/codex-auth.json
+   ```
+
+> **Warning.** Once the VM renews the login, the copy on your workstation
+> stops working. Do not rely on that workstation login afterwards; sign in
+> there again if you need Codex there.
+
+## The keyring
+
+The keyring belongs to the `sandboxer` account and is protected by the
+password you chose when creating it.
+
+- **After every restart of the VM it is locked.** `run`, `resume` and
+  `login` notice, print `Your keyring is locked (it is after every reboot).
+  Its password opens it for this boot.`, and ask `Keyring password:`. You
+  get three tries.
+- To unlock it by hand: `scripts/keyring-unlock.py`.
+- To see its state: `./sandbox doctor`. The line reads `the keyring is
+  unlocked`, `your keyring is locked` or `your account has no keyring`.
+
+What the keyring is good for: the credential is not in any file the sandbox
+writes, and not in your command history. What it is not: a defence against
+an agent that has escaped its container while the keyring is open.
+
+**Without a keyring** the sandbox asks `Credential for <agent> (<auth>),
+used for this session only:` at each start, and saves nothing.
 
 ## Git credentials
 
-None inside. Your repository is cloned on the host and handed to the sandbox
-as a file; the work comes back out the same way, and `./sandbox push` pushes
-it from the host. See
-[How code gets in and out](00-threat-model.md#how-code-gets-in-and-out).
+The agent's container never holds one. Your repository is copied on the VM,
+handed in as a single file, and the result is brought out the same way.
 
-That keeps the git credential from the agent. It does not keep it from a
-kernel-bug breakout, which lands in the account that runs the sandbox and finds
-whatever that account holds (the [prerequisite](00-threat-model.md#the-prerequisite-that-voids-everything-else)).
-Weigh what it would find. The model token is a one-year, inference-only token
-on a dedicated account: a breakout costs you the rest of a plan and a revoke.
-A personal SSH key or a classic token on the same host can read and push
-**every repository you have access to, for as long as it lives**. That is the
-larger asset by far, and the architecture gains nothing from isolating the
-small one if the large one sits in `~/.ssh`.
+Whether the **VM** holds one is your choice, described in
+[Everyday use](02-everyday-use.md#before-the-first-session-how-will-the-work-reach-your-repository):
 
-So: **never put a personal SSH key or a broad token on the host that runs
-sandboxes.** The choices, from strongest to weakest:
+| Choice | What a break-out from the container could find on the VM |
+|---|---|
+| Nothing on the VM; your workstation moves the code | No git credential |
+| `--git-token`: a token for one repository, typed at start | That one token, for as long as the session holds it |
+| A key or login kept in the `sandboxer` account | Whatever that key or login can reach |
 
-| | Scope | Lifetime | A breakout gets | Cost |
-|---|---|---|---|---|
-| **No git credential on the host.** Clone on your workstation, send the code over the SSH link you already have, `run` it from the path, pull the exported branch back and push from the workstation. | none | — | nothing | `push` and `pr` are done from the workstation |
-| **`run --git-token`.** A token for one repository with a short expiry, typed at `run`, held in memory, gone at `destroy`. | one repository | the session | one repository, for the session | a token per session or per day |
-| **A deploy key** on the one repository, in `~/.ssh` of the sandbox host. | one repository | until you rotate it | one repository | one setup per repository |
-| A personal key, a classic token, `gh auth login` with its default scopes. | everything | years | everything | none, which is the problem |
+> **Warning.** Do not keep a personal SSH key, or a token that reaches all
+> your repositories, on the VM. Do not connect to the VM with `ssh -A`.
 
-The first two are described in the [quickstart](01-quickstart.md#15-decide-how-the-work-gets-back-to-github).
-For the second, a GitHub fine-grained token with *Contents: read and write* on
-the one repository (and *Pull requests: read and write* if `pr` is to open
-one) and the shortest expiry the form allows is right. Short expiry is the
-control; `destroy` forgetting the token is hygiene. If the agent got out
-during the session, the token was already exposed, and only the server
-refusing it afterwards limits the damage.
+### How `--git-token` behaves
 
-The order of trust is workstation to sandbox host, never back. The host has
-your key in `authorized_keys`; it holds no key to the workstation. **Do not
-forward your SSH agent** (`ssh -A`) into the sandbox host: that puts your
-workstation's key within reach of everything running as your user there.
+- The repository address must start with `https://`.
+- The token is kept by a small git helper program in memory. It is not
+  written to a file and not given to any container.
+- It is forgotten when the session is destroyed, when the session's time
+  limit passes, and when the VM restarts. `resume` then warns: `the
+  session's git token is gone`. `push` still works; git asks you for the
+  token.
+- The sandbox logs in with the user name `oauth2` when the host name
+  contains `gitlab`, and `x-access-token` otherwise.
 
-### If the agent has to push by itself
+### Letting the agent push by itself: `--git-relay`
 
 ```bash
-./sandbox run https://github.com/you/project.git --git-relay
+./sandbox run https://<git-host>/<you>/<project>.git --git-relay
 ```
 
-This starts one more container, the git relay, which holds a git token you type
-in for that session (barrier B30). It lets a push through only to the session's
-branch on the one repository the session came from: no other branch, no tags,
-no deletes.
+This adds one more helper container that holds a git token and lets the
+agent push its own branch, and only that branch, to that one repository.
+The sandbox says plainly what you give up:
 
-Know what you give up:
+```
+What it pushes does NOT go through export: no diff review, no secret scan.
+```
 
-- What the agent pushes this way **does not go through `export`**. No
-  attribution strip, no RUNS LATER section, no secret scan.
-- The relay cannot tell a rewrite of history from an ordinary push. Protect the
-  branch against force-pushes on the git host.
-- Use a token that can push to that one repository and nothing else, with a
-  short expiry.
+Use it only if you accept that. Give it a token that can push to that one
+repository and nothing else.
 
-Next: [04 — Monitoring](04-monitoring.md).
+## Revoke or replace a credential
+
+**Revoke** means telling the service to stop accepting a credential. Do it
+if the VM is lost or deleted, if you suspect a leak, or when you stop using
+the sandbox.
+
+### The model credential
+
+1. **Cancel it at the provider.** The sandbox gives these directions:
+
+   | Credential | Where |
+   |---|---|
+   | Claude subscription token | Sign in to claude.ai as that account, open Settings, then Claude Code, and revoke the token. |
+   | ChatGPT login for Codex | Sign in to chatgpt.com as that account, open Settings, then Security, and log out of all devices. |
+   | API key | Delete the key in the provider's console. |
+
+   These menus belong to the providers and may have changed.
+
+2. **End running sessions.** A running session keeps the credential in its
+   helper container's memory.
+
+   ```bash
+   ./sandbox export
+   ./sandbox destroy
+   ```
+
+3. **Delete the stored copy.** For a Claude subscription token:
+
+   ```bash
+   secret-tool clear service agent-sandbox agent claude auth oauth
+   ```
+
+   For other credentials, replace `claude` with `codex` or `opencode`, and
+   `oauth` with `apikey`. `./sandbox login` prints the exact line whenever
+   it stores a credential.
+
+4. **To replace it,** create a new one and run `./sandbox login` again.
+   Storing again overwrites the old entry.
+
+### The git token
+
+Delete it on your git service, or let it expire. The sandbox's own copy is
+gone when the session is destroyed.
+
+### The keyring password
+
+There is no command to change it and no way to recover it. If it is lost,
+the keyring must be made again, which discards what is in it. See
+[Troubleshooting](07-troubleshooting.md#the-keyring-password-is-not-accepted).
+
+Next: [Network access](04-network-access.md).

@@ -1,56 +1,50 @@
-# OpenCode: credentials
+# OpenCode: which credential it takes
 
-One mode is legitimate for OpenCode: **an API key** (`--auth apikey`).
+OpenCode runs in the sandbox with **an Anthropic API key only**.
 
-```
+```bash
 ./sandbox login --agent opencode --auth apikey
-./sandbox run <repo> --agent opencode --auth apikey
+./sandbox run <repository> --agent opencode --auth apikey
 ```
 
-`./sandbox run --agent opencode --auth oauth` is refused.
+`--auth oauth` is refused for this agent, by `./sandbox` before anything
+is created and again inside the container.
 
-## Why not a subscription login
+The agent's container holds only a placeholder key; the real one is held
+by the credential helper container. General instructions are in
+[Credentials](../../docs/03-credentials.md).
 
-- **It is not what the subscription is for.** OpenCode is a third-party
-  client. A Claude or ChatGPT subscription login is issued for the vendor's
-  own applications; as we read the vendors' terms, it may not be used from
-  another product. Check the current terms of your plan before assuming
-  otherwise. An API key is the credential the vendors provide for
-  third-party tools.
-- **It could not be made safe here anyway.** OpenCode's subscription
-  sign-in ignores the address it is configured with and talks to the
-  vendor's hosts directly (spike of 2026-10-01). The whole design rests on
-  the real credential living in the sidecar and the agent holding a dummy
-  `[logical B22]`; a login that cannot be routed through the sidecar would
-  have to be put inside the agent container, which this sandbox never does
-  `[physical B15]`.
+## Why no subscription login
 
-## What `login` stores
+The project recorded two reasons when it made this decision:
 
-`login` asks for an Anthropic API key and stores it in your operating
-system's keyring. At `run` it is piped into the credential sidecar and never
-enters the agent container. The agent holds a placeholder with the word
-`dummy` in it.
+- OpenCode is not made by a model provider. As the project reads the
+  providers' terms, a Claude or ChatGPT subscription login is meant for
+  the provider's own programs. Check the terms of your own plan.
+- In a trial on 1 October 2026, OpenCode's subscription sign-in ignored
+  the address it was configured with and contacted the provider directly.
+  The sandbox depends on every model request passing through its
+  credential helper, so such a login would have to be placed inside the
+  agent's container, which the sandbox never does.
 
-Create the key in the Anthropic Console in a **workspace made for this
-purpose, with a spend limit set on it**.
+## Not tested
 
-## Limit what a mistake can cost
+OpenCode's image builds and the program starts. It has never completed a
+request to a real provider through the sandbox.
 
-The sidecar counts model requests and stops at `--budget`. That is a count,
-not a money limit. The money limit is the dedicated workspace's spend limit.
-Do not use a key from a workspace that other work depends on.
+## What limits the cost
 
-(For the agents that do take a subscription, the same advice reads: a
-dedicated account, with overage billing off.)
+The sandbox stops a session after a set number of model requests (500 by
+default, `--budget`). That is a count, not an amount of money. The
+spending limit is whatever you set on the API workspace the key belongs
+to.
 
 ## Revoking
 
-- Delete the key in the Anthropic Console (API keys).
-- Then delete the stored copy. `./sandbox login` prints the exact command;
-  it is `secret-tool clear service agent-sandbox agent opencode auth apikey`
-  on Linux and `security delete-generic-password -s agent-sandbox -a
-  opencode-apikey` on macOS.
+1. Delete the key in the provider's console.
+2. End running sessions with `./sandbox destroy`.
+3. Delete the stored copy:
 
-A session that is already running keeps the key in the sidecar's memory
-until the session ends; `./sandbox destroy` ends it.
+   ```bash
+   secret-tool clear service agent-sandbox agent opencode auth apikey
+   ```

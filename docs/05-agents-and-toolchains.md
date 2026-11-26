@@ -1,164 +1,159 @@
-# 05 — Agents and toolchains
+# Agents, toolchains and services
 
-## Agents are plug-ins
+When you start a session you can choose three things: which agent runs,
+which programming tools are installed beside it, and whether a database
+runs next to it. This page describes each choice.
 
-Each agent is a directory under `agents/`. The launcher knows nothing about
-any particular agent; a fourth one is a fourth directory.
+Commands are typed on the **VM, as `sandboxer`, inside `~/agent-sandbox`**.
+They are the same on Debian 13 and Ubuntu 26.04.
 
-| File | What it is |
-|---|---|
-| `install.sh` | Runs when the image is built. Installs one pinned version of the CLI, checks the sha512 of every package it unpacks, and runs no install scripts. |
-| `allowlist.txt` | Two lists: hosts the agent may reach, and hosts the sidecar may reach for it (the model API). |
-| `env` | `NAME=value` lines the CLI needs in its environment to find the sidecar. |
-| `launch` | Starts the CLI inside the container. Writes the few settings the CLI needs to start, sets the **dummy** credential, handles `--auto`. |
-| `compat.md` | Every one of those settings, why it is there, and whether it was proven necessary. |
-| `auth.md` | Which credentials this agent may use, and how `./sandbox login` gets them. |
-| `sidecar.json` | What the credential sidecar forwards for this agent: upstream, paths, which request features are allowed. |
-
-Shipped: `claude` (Claude Code 2.1.300), `codex` (Codex CLI 0.162.1),
-`opencode` (OpenCode 1.18.34).
-
-## Switching agents on one repository
-
-A session's agent is fixed when it starts. To use another agent on the same
-repository, start another session with `--agent`, after storing that agent's
-credential once with `./sandbox login --agent <name>`.
-
-- **A fresh start:** `./sandbox run <repo> --agent codex`. It starts from the
-  repository as it is now and knows nothing of other sessions. A Claude
-  session and a Codex session can run on the same repository at once.
-- **Carrying on from the other agent's work**, with
-  `--branch agent/<first session>`, which continues that branch from its
-  last commit. The first agent's work has to come out first, one of two
-  ways:
-  - **A, through the remote:** `export`, `push`, `destroy`, then
-    `run <repo-url> --agent codex --branch agent/<first session>`.
-  - **B, straight from the export, nothing pushed:** `export`, `destroy`,
-    then `run ~/agent-sandbox-out/<first session>/repo.git --agent codex
-    --branch agent/<first session>`.
-
-Read each export, RUNS LATER above all, before the next agent builds on it.
-[09 — Sessions](09-sessions.md#another-agent-on-the-same-repository) has both
-ways in full, with how to push the result of B.
-
-## Agent configuration is the vendor's default
-
-We ship no `CLAUDE.md`, no `AGENTS.md`, no hooks and no permission rules. Rules
-like that are read and applied by the agent itself, so the agent can ignore
-them; this project does not rely on them and does not call them controls. See
-"vapor" in the [threat model](00-threat-model.md).
-
-What `launch` and `env` do set is the minimum for the CLI to start in a
-container with no way out except the proxy and the sidecar. Each agent's
-`compat.md` lists every setting. The ones that matter:
-
-- **Claude Code**: the base URL of the sidecar; a marker that first-run setup
-  is done (the home directory is new every session); a switch so WebFetch does
-  not ask a vendor host for permission first.
-- **Codex**: a custom model provider pointing at the sidecar, and
-  `sandbox_mode = "danger-full-access"`. Codex's own sandbox cannot work inside
-  this container, which does not let anything create namespaces; the container
-  is the sandbox.
-- **OpenCode**: the base URL pinned in a way a repository's own configuration
-  file cannot override. Even so, a repository can ask OpenCode to use its
-  built-in provider at `opencode.ai`; only the proxy stops that, and that host
-  is not on the list.
-
-"Attribution off" is set as a courtesy. `./sandbox export` is what removes AI
-attribution from commits, on the host.
-
-None of these settings is a deny rule. Delete them all and the sandbox is
-exactly as safe; the CLI just will not start.
-
-## `--auto`
+## Agents
 
 ```bash
-./sandbox run <repo> --auto
+./sandbox run <repository> --agent codex
 ```
 
-runs the agent with its permission-bypass flag
-(`--dangerously-skip-permissions` for Claude Code, the equivalent for Codex and
-OpenCode). Permission prompts are for a person who is watching. With or without
-them, what the agent can reach is decided by the container, the proxy and the
-sidecar.
+| `--agent` | Program | Version this project installs | Credential it takes |
+|---|---|---|---|
+| `claude` (the default) | Claude Code | 2.1.300 | Subscription token, or API key |
+| `codex` | Codex | 0.162.1 | ChatGPT login, or API key |
+| `opencode` | OpenCode | 1.18.34 | API key only |
 
-## Web tools
+How to store each credential is in
+[Credentials](03-credentials.md#store-a-model-credential).
 
-- **Web search** (Claude Code's WebSearch, Codex's web search) runs on the
-  vendor's servers. For Claude it is part of a model request; for Codex's
-  ChatGPT models it is a request of the CLI's own to the vendor's search
-  endpoint, which the sidecar forwards and counts against the budget like a
-  model request. It is allowed; the sidecar logs each query and each page
-  address. It is one of the stated non-goals of the threat model: a query is
-  a string that leaves.
-- **WebFetch** in Claude Code runs inside the container. It goes through the
-  proxy and reaches only hosts on the allowlist.
+A session's agent cannot be changed. To use another agent, start another
+session.
 
-## MCP servers
+**What has been run for real**
 
-An MCP server that a repository declares as a command runs inside the agent's
-container, under the same limits. One that is a remote address needs that host
-on the allowlist (`./sandbox allow`). The sidecar refuses model requests that
-ask the vendor to connect to an MCP server on the agent's behalf.
+| Agent | On the project's Debian 13 test machine |
+|---|---|
+| Claude Code with a subscription | Answered through the sandbox, with version 2.1.283. The version installed now, 2.1.300, has no recorded run. |
+| Codex with a subscription | Answered through the sandbox, with version 0.162.1. |
+| OpenCode | Its image builds and the program starts. It has never completed a request to a real provider. |
+| Any agent with an API key | Run only against a stand-in for the provider. |
+
+### What the sandbox changes about an agent
+
+Each agent starts with its maker's standard behaviour. The sandbox adds
+only what the program needs in order to start and to send its model
+requests to the credential helper. It ships no rule files or permission
+lists for the agent. Rules like that are obeyed by the agent itself, so an
+agent that has been led astray can ignore them, and the project does not
+count them as protection.
+
+A few differences you may notice:
+
+- Automatic updates and non-essential connections of the agent programs
+  are switched off.
+- Codex's own built-in sandbox is switched off, because it cannot work
+  inside this container. The container takes its place.
+- The helper refuses some features that would make the provider's servers
+  fetch web pages or connect to other services for the agent. Web search is
+  allowed, and each search is recorded in the helper's log.
+
+## Let the agent act without asking: `--auto`
+
+```bash
+./sandbox run <repository> --auto
+```
+
+Normally the agent asks before it runs a command. With `--auto` it is
+started with its "do not ask" option. The questions are a convenience for
+someone who is watching. They are not what contains the agent: the
+container, the proxy and the credential helper do that either way.
+
+`--auto` is not remembered when a stopped session is resumed.
 
 ## Toolchains
 
-`--toolchain` chooses what is installed in the agent image. Every program is
-something a hostile agent can use, so the lists are short, and
-`images/agent/Containerfile` gives a reason for each.
-
-| Toolchain | Adds |
-|---|---|
-| `node` (default) | Node and npm, git, ripgrep, curl, jq, less, patch, process tools |
-| `python` | the above, plus Python 3, pip and venv |
-| `full` | the above, plus a C/C++ compiler, Python headers and headless Chromium |
-
-In every toolchain there is no container runtime, no `sudo` and no SSH client.
-
-**Chromium** has its own sandbox, which needs to create namespaces and so
-cannot work here. Run it with `--no-sandbox`. The container is the boundary.
-
-What does not work inside, by design: building container images, and test
-suites that start their own containers. Use `--service` for a database or a
-cache ([06](06-services.md)).
-
-## Versions and upgrades
-
-Base images are pinned by digest in `images/PINS`; CLI versions and package
-hashes are pinned in each `install.sh`. Each image carries a list of
-everything installed in it at `/usr/share/sandbox/sbom.json`.
+A **toolchain** is the set of programming tools installed in the agent's
+container.
 
 ```bash
-./sandbox upgrade
+./sandbox run <repository> --toolchain python
 ```
 
-moves each CLI's pin to the version npm calls `latest` (`scripts/pin-clis.sh`
-reads the new version and the integrity of each package from the registry and
-rewrites `install.sh`; `git diff agents` shows what changed), rebuilds every
-image from scratch, and prints old → new versions. `--keep-clis` rebuilds
-from the pins as they are. To pin a version that is not `latest`, change the
-version and hashes in `install.sh` by hand (the top of the file says how) and
-run `./sandbox upgrade --keep-clis`.
+| `--toolchain` | Installed |
+|---|---|
+| `node` (the default) | Node.js 22 and npm, git, curl, jq, less, patch, ripgrep, and standard process tools |
+| `python` | Everything in `node`, plus Python 3 with pip and venv |
+| `full` | Everything in `python`, plus a C and C++ compiler, Python development files, and the Chromium browser |
 
-Debian packages inside the image are not pinned to a version: the base image
-digest fixes most of them, and the rest are whatever Debian served on the build
-day. The SBOM records what you got.
+Left out of every toolchain on purpose: container software, `sudo`, an SSH
+program and netcat. The image build fails if one of them is present.
 
-## Adding an agent
+Things to know:
 
-1. Copy an existing directory under `agents/`.
-2. In `install.sh`, pin the version and the sha512 of the package and its
-   Linux packages (`npm view <pkg>@<version> dist.integrity`).
-3. In `sidecar.json`, name the vendor's host, the API paths the CLI uses, and
-   how the credential is put on a request.
-4. In `launch`, point the CLI at `$SANDBOX_SIDECAR_URL` (the sidecar's
-   address in this session; there are no names to use) and give it a dummy
-   credential. Settings that are the same in every session can go in an `env`
-   file of `NAME=value` lines; it is optional.
-5. In `allowlist.txt`, list the model API host under `[sidecar]`.
-6. Write `compat.md` and `auth.md`.
-7. `./sandbox upgrade`. The sidecar's image holds a copy of every agent's
-   `sidecar.json`, and is only rebuilt when asked.
-8. `./sandbox run <repo> --agent <name> --strict`.
+- The first session with a new agent or toolchain builds a new image.
+- **Python:** packages cannot be installed system-wide. Create a virtual
+  environment inside the workspace.
+- **Chromium** (in `full`) must be started with its `--no-sandbox` option,
+  for example `chromium --headless --no-sandbox`. Its own sandbox cannot
+  work inside this container.
+- Each image lists everything installed in it in the file
+  `/usr/share/sandbox/sbom.json`.
 
-Next: [06 — Services](06-services.md).
+### Where things are inside the container
+
+| Path | What it is | Kept when a stopped session is resumed |
+|---|---|---|
+| `/workspace/repo` | The repository | Yes |
+| `/workspace` | The workspace, including package caches | Yes |
+| `/home/agent` | The agent's home folder, held in memory, 1 GB | No |
+| `/tmp` | Temporary files, held in memory, 1 GB | No |
+
+Everything else in the container is read-only.
+
+To look around inside a running session yourself:
+
+```bash
+./sandbox shell
+```
+
+This opens a command line in the agent's container, as the agent's user. It
+starts in `/workspace`. Type `exit` to leave. Remember that what you see
+there is under the agent's control.
+
+## Services: a database beside the agent
+
+The agent cannot start a database, because there is no container software
+inside the sandbox. You start one with the session:
+
+```bash
+./sandbox run <repository> --service postgres:16 --service redis:7
+```
+
+Two services are included:
+
+| Service | Memory it may use | How the agent finds it |
+|---|---|---|
+| `postgres:16` (PostgreSQL) | 1 GB | The environment variable `DATABASE_URL` |
+| `redis:7` (Redis) | 512 MB | The environment variable `REDIS_URL` |
+
+What to know before adding one:
+
+- **Nothing it stores is kept.** The data is held in memory and is gone
+  when the service's container stops: at a time limit, at a restart of the
+  VM, or at `destroy`. Your own data cannot be attached.
+- **It belongs to the agent.** The agent is given the address and the
+  password, so it can do whatever the database allows.
+- **It cannot reach the internet.**
+- **It adds to the session's memory.** `run` prints the new total and
+  refuses if it does not fit.
+- The first use downloads the service's image.
+
+Both services ran beside an agent on the project's test machine.
+
+To see a service's output: `./sandbox logs service`.
+
+## What does not work inside the sandbox, by design
+
+- Building container images.
+- Test suites that start their own containers.
+
+Both need container software, and the sandbox deliberately has none. Run
+such tests elsewhere, after you have read the exported work.
+
+Next: [Maintenance](06-maintenance.md).

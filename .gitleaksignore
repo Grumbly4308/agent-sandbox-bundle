@@ -1,0 +1,13 @@
+# Findings in the repository's own history that the CI job `secret-history`
+# (.gitlab-ci.yml) has been shown and that are not secrets. One fingerprint
+# per line: commit:file:rule:line. Each entry names one line of one commit,
+# so a new finding anywhere else still fails the job.
+#
+# This file has no effect on ./sandbox export: export scans with an empty
+# ignore file of its own (scripts/export.sh) and never reads this one.
+
+# A made-up token that tests/verify plants to prove verify finds one.
+348c3b858b2f05f762cf72a84e2feb3d86dfb271:tests/verify/host-fake-podman.sh:agent-sandbox-anthropic-token:43
+
+# Not a credential: the name of a public API feature in an anthropic-beta header.
+e920668083dcdfa380067ead03a380762a90c335:tests/sidecar/test.mjs:generic-api-key:211

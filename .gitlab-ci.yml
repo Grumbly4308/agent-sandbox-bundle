@@ -1,0 +1,58 @@
+# The checks that need no container runtime, on every push. This is the
+# GitLab counterpart of the `static` job in .github/workflows/ci.yml.
+# The Podman job there has no counterpart here yet.
+
+static:
+  # The project's runner only takes jobs that carry its tags.
+  tags:
+    - docker-shell
+    - linux
+  # Node 22 is what tests/sidecar needs; Debian 13's own package is Node 20.
+  # Used when the runner starts jobs in containers; ignored by a shell runner.
+  image: node:22-trixie
+  before_script:
+    # In a container the job is root and the tools are installed here. On a
+    # shell runner they must already be on the machine.
+    - |
+      if [ "$(id -u)" = 0 ] && command -v apt-get > /dev/null; then
+        apt-get update
+        apt-get install -y --no-install-recommends make git shellcheck jq ca-certificates
+      fi
+    - |
+      for tool in make git shellcheck jq node; do
+        command -v "$tool" > /dev/null || { echo "missing on the runner: $tool"; exit 1; }
+      done
+    - node --version
+  script:
+    # ./sandbox refuses to run as root, and so do the tests that start it.
+    # In a container, hand the checkout to an ordinary user and run as that
+    # user. umask 022 because tests/launcher/refusals.sh fails under a
+    # stricter one.
+    - |
+      if [ "$(id -u)" = 0 ]; then
+        id ci > /dev/null 2>&1 || useradd --create-home ci
+        chown -R ci: .
+        runuser -u ci -- env HOME=/home/ci sh -c 'umask 022 && make test'
+      else
+        umask 022
+        make test
+      fi
+
+# Scan every commit in the repository's history for secrets, with the same
+# rules export uses (policy/gitleaks.toml). The findings already looked at
+# and found not to be secrets are listed, one line of one commit each, in
+# .gitleaksignore; anything else fails the pipeline.
+secret-history:
+  tags:
+    - docker-shell
+    - linux
+  image:
+    name: zricethezav/gitleaks:v8.30.1
+    entrypoint: [""]
+  variables:
+    # The whole history, not the usual shallow copy.
+    GIT_DEPTH: "0"
+  script:
+    # --verbose lists each finding (rule, file, commit); without it only the
+    # count is shown. --redact keeps the value itself out of the job log.
+    - gitleaks detect --source . --config policy/gitleaks.toml --gitleaks-ignore-path .gitleaksignore --redact --verbose --no-banner

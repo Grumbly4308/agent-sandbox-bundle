@@ -1,60 +1,55 @@
-# Claude Code: credentials
+# Claude Code: which credential it takes
 
-Two modes are legitimate for Claude Code. In both, the real credential is
-kept in your operating system's keyring between sessions, piped into the
-credential sidecar when a session starts, and never enters the agent
-container `[physical B15, logical B22]`. The agent only ever holds a
-placeholder with the word `dummy` in it.
+Claude Code runs in the sandbox with one of two credentials. In both cases
+the agent's container holds only a placeholder; the real credential is
+held by the credential helper container. The step-by-step instructions are
+in [Credentials](../../docs/03-credentials.md).
 
-## `--auth oauth` (default): a Claude subscription
+| `--auth` | Credential | Stored with |
+|---|---|---|
+| `oauth` (the default) | A token printed by `claude setup-token` | `./sandbox login` |
+| `apikey` | An Anthropic API key | `./sandbox login --agent claude --auth apikey` |
 
-For a Claude Pro, Max, Team or Enterprise seat. Claude Code is the vendor's
-own client, so using a subscription with it is what the subscription is for.
+## A subscription token (`--auth oauth`)
 
-`./sandbox login --agent claude --auth oauth` asks you to run
-`claude setup-token` on a machine where you are signed in to Claude Code
-with the account you want the sandbox to use, and to paste what it prints.
-That command opens a browser, you approve, and it prints a token that:
+`./sandbox login` tells you to run `claude setup-token` on a machine where
+you are signed in to Claude Code, and asks you to paste what it prints. The
+sandbox describes that token as valid for one year and able to make model
+requests and nothing else.
 
-- is valid for **one year**;
-- is limited to model requests ("inference");
-- has nothing to refresh, so no refresh token exists anywhere.
+The login you use with Claude Code on your own computer is not read or
+copied.
 
-`login` stores that one token in the keyring. Your normal Claude Code login
-(the one in `~/.claude` on your host) is not read, copied or mounted.
-(Closes reference finding H1: the previous version mounted the whole-account
-login into every run.)
+Tested: a session with this credential answered through the sandbox on the
+project's Debian 13 test machine in October 2026, with Claude Code 2.1.283.
 
-## `--auth apikey`: an Anthropic API key
+## An API key (`--auth apikey`)
 
-For pay-as-you-go use. Create the key in the Anthropic Console in a
-**workspace made for this purpose, with a spend limit set on it**. `login`
-asks for the key and stores it in the keyring.
+`login` asks for the key at a hidden prompt and stores it. Start sessions
+with `--agent claude --auth apikey`.
 
-## Limit what a mistake can cost
+Not tested against the real service: this route has been run against a
+stand-in only.
 
-The sidecar counts model requests and stops at `--budget`. That is a count,
-not a money limit. The money limit is the one you set on the account:
+## What limits the cost
 
-- **Subscription:** use a dedicated account, or at least turn extra-usage /
-  overage billing **off** for the account whose token you store. Then the
-  worst case is the plan's usage allowance for the period.
-- **API key:** the dedicated workspace's spend limit is the ceiling.
+The sandbox stops a session after a set number of model requests (500 by
+default, `--budget`). That is a count, not an amount of money, and it
+starts again when a stopped session is resumed. The spending limit is
+whatever you set on the account or the API workspace.
 
 ## Revoking
 
-Do this if the machine is lost, or when you stop using the sandbox.
+1. Cancel the credential at the provider. The sandbox's own directions:
+   - subscription token: sign in to claude.ai as that account, open
+     Settings, then Claude Code, and revoke the token;
+   - API key: delete the key in the provider's console.
+2. End running sessions with `./sandbox destroy`. A running session keeps
+   the credential in its helper container's memory.
+3. Delete the stored copy:
 
-- **Subscription token:** sign in to claude.ai as that account, open
-  Settings, then Claude Code, and revoke the token. The year-long token
-  stops working; your interactive logins are separate.
-- **API key:** delete the key in the Anthropic Console (API keys).
-- Then delete the stored copy. `./sandbox login` prints the exact command;
-  it is `secret-tool clear service agent-sandbox agent claude auth oauth` on
-  Linux and `security delete-generic-password -s agent-sandbox -a
-  claude-oauth` on macOS (`apikey` in place of `oauth` for a key).
+   ```bash
+   secret-tool clear service agent-sandbox agent claude auth oauth
+   ```
 
-A session that is already running keeps the credential in the sidecar's
-memory until the session ends; `./sandbox destroy` ends it. Once revoked,
-the vendor answers 401, which the sidecar reports to the CLI as 403 with a
-message saying the credential was rejected.
+   Use `apikey` in place of `oauth` for a key.
