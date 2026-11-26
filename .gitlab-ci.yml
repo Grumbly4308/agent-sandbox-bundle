@@ -39,9 +39,9 @@ static:
       fi
 
 # Scan every commit in the repository's history for secrets, with the same
-# rules export uses (policy/gitleaks.toml). It does not block yet: the tests
-# hold fake credentials on purpose, and the first runs will show which of
-# them it reports.
+# rules export uses (policy/gitleaks.toml). The findings already looked at
+# and found not to be secrets are listed, one line of one commit each, in
+# .gitleaksignore; anything else fails the pipeline.
 secret-history:
   tags:
     - docker-shell
@@ -55,5 +55,4 @@ secret-history:
   script:
     # --verbose lists each finding (rule, file, commit); without it only the
     # count is shown. --redact keeps the value itself out of the job log.
-    - gitleaks detect --source . --config policy/gitleaks.toml --redact --verbose --no-banner
-  allow_failure: true
+    - gitleaks detect --source . --config policy/gitleaks.toml --gitleaks-ignore-path .gitleaksignore --redact --verbose --no-banner
