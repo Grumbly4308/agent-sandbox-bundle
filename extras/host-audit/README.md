@@ -1,104 +1,55 @@
-# Host-side audit (optional)
+# Optional: watching a sandbox from outside
 
-Three ways to watch a sandbox from the host, with tools that run as root
-outside every container. Pick one or none.
+This folder holds example rule files for three auditing tools that can
+record, from the VM itself, what the sandbox's containers do.
 
-**This is not part of the sandbox's guarantees.** Nothing here is a barrier
-and nothing here is in the register in
-[docs/00-threat-model.md](../../docs/00-threat-model.md). These tools record;
-they stop nothing. They need **root on the host**, which the sandbox itself
-never asks for, and you install and load them yourself.
+> **Never loaded or tested.** Each file's own header says so. All three need
+> administrator rights on the VM. None is one of the sandbox's protections:
+> they stop nothing, they only record.
 
-**None of these files has been loaded or run by the authors.** They were
-written from each tool's documentation on a machine with no auditd, Falco,
-Tetragon or Podman. Validate each one before you rely on it, and expect to
-fix details.
+You do not need any of this to use agent-sandbox. The sandbox's own logs
+are described in [Maintenance](../../docs/06-maintenance.md#logs).
 
-The primary record of a session stays what it was: the **proxy's log** (every
-request the agent made to the outside) and the **sidecar's log** (every model
-request and web search), read with `./sandbox logs proxy` and
-`./sandbox logs sidecar`. Those come from processes the agent cannot touch.
-What the tools below add is a second view from underneath: which programs
-ran, and which connections were attempted, including ones that never got as
-far as the proxy.
+| File | Tool | What it would record |
+|---|---|---|
+| `agent-sandbox.rules` | auditd, the Linux audit service | Every program started and every connection opened by the agent's user, and every write to the sandbox's records folder |
+| `falco-rules.yaml` | Falco | Program starts and connections in a session's containers |
+| `tetragon-policy.yaml` | Tetragon | The network connections of one container |
 
-## What each one gives you
+This guide gives no commands for installing or loading these tools. Follow
+each tool's own documentation, and treat the result as unverified.
 
-| File | Tool | Records | Tied to |
-|---|---|---|---|
-| `agent-sandbox.rules` | Linux audit (auditd) | Every program start and every `connect` by the agent's user; every write under the sandbox's state directory | The agent's user id as the host sees it: all sessions of your host user, not one. auditd has no notion of a container |
-| `falco-rules.yaml` | Falco | Program starts and connections in the session's containers; a warning when anything but its own program starts in the proxy, sidecar or relay | Container name `<session>-<role>` (or the label `agent-sandbox.session=<session>`). Needs Falco to be able to ask Podman for names; see the note in the file |
-| `tetragon-policy.yaml` | Tetragon | TCP connection attempts and UDP sends from one container. Tetragon reports program starts by itself | The container's process-namespace number, which you look up and substitute for each session |
+## What each file needs filled in
 
-All three are noisy during a build. Send them to a file or a collector, not
-to a terminal.
+Each file has placeholders that must be replaced before use. The files'
+headers explain them; in brief:
 
-## auditd
+**`agent-sandbox.rules`**
 
-Load, as the user who runs the sandbox (this fills in the two placeholders;
-the state directory must already exist, which it does once you have started
-a session):
+| Placeholder | Replace with |
+|---|---|
+| `@AGENT_HOST_UID@` | The agent's user number as seen from the VM: the start of the sandbox account's range in `/etc/subuid`, plus 61000, minus 1. To see the range: `grep sandboxer /etc/subuid`. |
+| `@STATE_DIR@` | The sandbox's records folder, for example `/home/sandboxer/.local/state/agent-sandbox`. It must exist when the rules are loaded. |
 
-```sh
-start="$(awk -F: -v u="$USER" '$1 == u { print $2; exit }' /etc/subuid)"
-# The same rule ./sandbox uses to find its state directory.
-state="${SANDBOX_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-sandbox}"
-sed -e "s|@AGENT_HOST_UID@|$((start + 61000 - 1))|g" -e "s|@STATE_DIR@|$state|g" \
-    agent-sandbox.rules | sudo tee /etc/audit/agent-sandbox.rules >/dev/null
-sudo auditctl -R /etc/audit/agent-sandbox.rules
-```
+These rules cannot tell one session from another. They see the agent of
+every session of that account, and nothing of the helper containers. On an
+ARM machine, the file says to delete its two `arch=b32` lines if the tool
+refuses them.
 
-Read: `sudo ausearch -i -k agent-sandbox-exec` (also `-connect`, `-state`).
+**`falco-rules.yaml`**
 
-Remove:
+| Placeholder | Replace with |
+|---|---|
+| `SESSION` | The session's name, or `asb-` to cover every session |
 
-```sh
-for key in agent-sandbox-exec agent-sandbox-connect agent-sandbox-state; do sudo auditctl -D -k "$key"; done
-sudo rm /etc/audit/agent-sandbox.rules
-```
+Falco learns container names through a Podman service that the sandbox
+does not use and, in the file's words, "is better off without". The file
+contains an alternative that matches on the user number instead. Its header
+suggests checking the file with `falco --validate falco-rules.yaml` first.
 
-Rules loaded with `auditctl` are gone after a reboot. The state directory
-(`~/.local/state/agent-sandbox` by default) survives one, so the rules could
-be put in `/etc/audit/rules.d/` with the placeholders filled in; they are
-loaded by hand here so that nothing watches a directory that may not exist
-yet.
+**`tetragon-policy.yaml`**
 
-## Falco
-
-Edit `SESSION` in the file, then:
-
-```sh
-falco --validate falco-rules.yaml
-sudo cp falco-rules.yaml /etc/falco/rules.d/agent-sandbox.yaml
-sudo systemctl restart falco        # the unit's name depends on how Falco was installed
-```
-
-Read: wherever your Falco writes alerts (`journalctl -u falco` by default);
-filter on the tag `agent-sandbox`.
-
-Remove: `sudo rm /etc/falco/rules.d/agent-sandbox.yaml` and restart Falco.
-
-## Tetragon
-
-Substitute `SESSION` and `PIDNS` as the file's header describes (the number
-changes with every session), then:
-
-```sh
-sudo tetra tracingpolicy add tetragon-policy.yaml
-sudo tetra getevents -o compact
-```
-
-Remove: `sudo tetra tracingpolicy delete agent-sandbox-SESSION`. A policy
-left behind after `./sandbox destroy` matches nothing, but delete it anyway.
-
-## What was not tested
-
-Everything. In particular:
-
-- whether the user-id arithmetic for auditd matches your Podman's mapping
-  (check with `podman top <session>-agent huser`);
-- whether Falco resolves container names for rootless Podman on your host
-  without the Podman API socket (the file offers a user-id fallback);
-- the exact field and flag names, which differ between versions of Falco and
-  Tetragon;
-- the volume of events, and what it does to a build's speed.
+| Placeholder | Replace with |
+|---|---|
+| `SESSION` | The session's name |
+| `PIDNS` | A number that identifies the agent's container. The file's header gives the two commands that print it. It changes each time a container is created, so the file must be prepared again for every session. |

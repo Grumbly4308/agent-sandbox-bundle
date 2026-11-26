@@ -1,345 +1,316 @@
-# Maintenance: updates, backups, logs and credentials
+# Maintenance
 
-This page covers what to do after the sandbox is installed and working:
-keeping it up to date, protecting your work, reading logs, and looking after
-credentials.
+This page covers the upkeep of a working installation: checking its health,
+updating it, protecting your work, reading its logs, looking after
+credentials and tidying up.
 
-Each block says where to type it: **VM, admin** (the account with `sudo`),
-**VM, sandboxer** (inside `~/agent-sandbox`), or **Workstation**. Unless a
-block names one system, it is the same on Debian 13, Ubuntu 26.04 and Fedora.
+Each block says where to type it: **VM, as admin**, **VM, as sandboxer**
+(inside `~/agent-sandbox`), or **Workstation**. Commands are the same on
+Debian 13 and Ubuntu 26.04 unless a block names one of them.
 
-## A routine to follow
+## A routine
 
-| How often | What to do | Where on this page |
+| When | Task | Section |
 |---|---|---|
-| After every session | Export, read, push, destroy. Delete exports you no longer need. | [Keeping the VM tidy](#keeping-the-vm-tidy) |
-| Weekly | Update the operating system. | [Update the operating system](#update-the-operating-system) |
-| When a new version is announced, or monthly | Update agent-sandbox and the agent programs. | [Update agent-sandbox](#update-agent-sandbox) |
-| After any update or restart | Run `./sandbox doctor`. | [Health check](#health-check) |
-| Before one year has passed | Replace the Claude subscription token. | [Credentials](#credentials) |
+| After each session | Export, read, push, destroy | [Tidy up](#tidy-up) |
+| Every week or two | Update the operating system | [Update the operating system](#update-the-operating-system) |
+| When the sandbox tells you a newer agent program exists, or when the project publishes changes | Update agent-sandbox | [Update agent-sandbox and the agent programs](#update-agent-sandbox-and-the-agent-programs) |
+| After any update or restart | Run the doctor | [Check the health of the machine](#check-the-health-of-the-machine) |
+| Before a stored Claude token is a year old | Replace it | [Look after credentials](#look-after-credentials) |
 
-## Health check
+## Check the health of the machine
 
-**VM, sandboxer:**
+**VM, as sandboxer:**
 
 ```bash
 ./sandbox doctor
 ```
 
-**Success looks like:** the last line is `This host is ready.` The doctor
-only reads; it changes nothing. Fix every `FAIL` using its `fix:` line.
+**You should see, as the last line:** `This host is ready.`
 
-To test the protections of a session that is running, run this from a
-second terminal on the VM:
+The doctor only examines. A `FAIL` line comes with a `fix:` line; a `warn`
+line is for you to judge. [Install, step 9](01-install.md#9-check-the-machine-with-the-doctor)
+explains the lines you are likely to meet.
+
+### Test the protections of a running session
 
 ```bash
 ./sandbox verify
 ```
 
-It attempts each way out of the sandbox that the project knows of and
-prints `PASS`, `FAIL` or `SKIP` for each. **Success looks like:** no line
-marked `FAIL`. If one fails, stop using the session and see
-[Troubleshooting](07-troubleshooting.md#a-barrier-check-fails-at-start).
+This tries each known way out of the session, from inside and from outside,
+and prints one line per attempt starting `PASS`, `FAIL` or `SKIP`. It takes
+longer than the check at start, because it also fills the memory-backed
+folders and starts programs up to the limit.
+
+**You should see, as the last line:** a count such as `75 passed, 0 failed,
+10 skipped for a stated reason.` Those were the numbers on the project's
+test machine.
+
+Conditions:
+
+- Every container of the session must be running. Run it from a second
+  terminal while the agent is open, or after `./sandbox resume`.
+- The model credential must be in the keyring. For a session started by
+  typing the credential, one check cannot be done and is counted as a
+  failure. That is a limit of the test, not a fault in the session.
+
+If a line says `FAIL` for another reason, stop using the session and see
+[Troubleshooting](07-troubleshooting.md#a-barrier-check-says-fail).
 
 ## Update the operating system
 
-Security updates for the VM matter: the system's kernel is what keeps the
-agent inside its container.
+The system's core, the kernel, is what keeps an agent inside its container.
+Keep it current.
 
-1. **VM, sandboxer.** Bring out any work you need first:
+1. **VM, as sandboxer.** Bring out any work you want to keep:
 
    ```bash
    ./sandbox export
    ```
 
-2. **VM, admin — Debian 13 and Ubuntu 26.04:**
+2. **VM, as admin (Debian 13 and Ubuntu 26.04):**
 
    ```bash
    sudo apt update
    sudo apt full-upgrade -y
-   ```
-
-   The first line refreshes the list of available updates. The second
-   installs them.
-
-   **VM, admin — Fedora:**
-
-   ```bash
-   sudo dnf upgrade -y
-   ```
-
-3. **VM, admin.** Restart the VM, so that a new kernel takes effect if the
-   update brought one. Restarting when none arrived does no harm.
-
-   ```bash
    sudo reboot
    ```
 
-   Your SSH connection closes. Wait about a minute.
+   The first line fetches the list of updates, the second installs them,
+   and the third restarts the VM so that a new kernel takes effect. Your
+   connection closes; wait about a minute.
 
-4. **VM, sandboxer.** Log in again and check:
+3. **VM, as sandboxer.** Log in again, then:
 
    ```bash
    cd ~/agent-sandbox
    ./sandbox doctor
-   ./sandbox resume
    ```
 
-   `resume` is only needed if you have a session to go back to. It asks for
-   the keyring password after a restart.
+After the restart, sessions are stopped.
+[Everyday use](02-everyday-use.md#after-the-vm-restarts) describes getting
+back into one. Because the system changed, the next `./sandbox run` checks
+all protections again before it starts the agent.
 
-A restart stops every session's containers. Workspaces on the disk store
-survive; anything held only in memory does not. See
-[After the VM restarts](02-everyday-use.md#after-the-vm-restarts).
+> **Not tested.** Resuming a session after a restart has not been run on a
+> real machine.
 
-## Update agent-sandbox
+## Update agent-sandbox and the agent programs
 
-This fetches the newest version of this project, then rebuilds the container
-images with the newest agent programs.
+There are two things to update, and one command sequence does both:
 
-> **Warning.** The first command below discards local changes to the files
-> `images/PINS` and everything under `services/` and `agents/`. An ordinary
-> installation has no changes there that you made by hand; the files are
-> rewritten by the update tools themselves. If you edited files in those
-> folders on purpose, copy them somewhere else first. Run `git status` to
-> see what has changed.
+- **agent-sandbox itself**, which you downloaded with git.
+- **The agent programs** inside the container images. Each `run` asks the
+  public package registry whether a newer one exists and, if so, prints
+  `warning: agents/<agent>/install.sh pins ... ; npm's latest is ... .
+  ./sandbox upgrade moves the pin and rebuilds`.
 
-**VM, sandboxer.** Finish and destroy your sessions first, or at least
-export them. Then run these one at a time:
+> **Not tested.** The step that moves the agent programs to a newer version
+> was written after the project's test on a real machine. Rebuilding all
+> images with `upgrade` was run there.
+
+Before you start, export and destroy your sessions. A session keeps using
+the images it was started with.
+
+**VM, as sandboxer.** One line at a time:
 
 ```bash
 cd ~/agent-sandbox
-git status
-git checkout -- images/PINS services agents
+git status --short
+```
+
+This lists files that differ from the published project. After an earlier
+upgrade you will see lines such as ` M agents/claude/install.sh`. Those
+were written by the upgrade itself. If you see **other** files, you changed
+them; copy them somewhere safe before going on.
+
+```bash
+git checkout -- agents
+```
+
+This puts the files under `agents/` back as published, so that the next
+line cannot collide with them. It discards the changes listed above.
+
+```bash
 git pull
+```
+
+This fetches the current version of agent-sandbox.
+
+```bash
 ./sandbox upgrade
+```
+
+This looks up the newest version of each agent program you have an image
+for, records it with the checksums of its files in
+`agents/<agent>/install.sh`, and rebuilds every existing image from
+scratch. Expect it to take a while.
+
+```bash
 ./sandbox doctor
 ```
 
-What each line does:
+**You should see:**
 
-| Line | What it does |
-|---|---|
-| `git status` | Shows which files differ from the published version. It changes nothing. |
-| `git checkout -- images/PINS services agents` | Puts those files back to the published version, so the next line cannot conflict. |
-| `git pull` | Downloads the newest version of agent-sandbox. |
-| `./sandbox upgrade` | Looks up the newest version of each agent program, records it with its checksums in `agents/<agent>/install.sh`, rebuilds every image from scratch, and prints the old and new versions. This takes a while. |
-| `./sandbox doctor` | Confirms the VM is still ready. |
+- from `git pull`, no line containing `error` or `CONFLICT`;
+- from `upgrade`, for each image, its name followed by lines such as
+  `  claude 2.1.300 (unchanged)` or `  claude <old> -> <new>`;
+- from `doctor`, `This host is ready.`
 
-**Success looks like:** `git pull` ends without the word `error` or
-`conflict`; `upgrade` prints, for each image, a list of programs with either
-`(unchanged)` or an old and a new version; `doctor` ends with
-`This host is ready.`
-
-After an update, the next `run` checks all protections again before it
-starts the agent.
-
-Two variations:
+Useful to know:
 
 - `./sandbox upgrade --keep-clis` rebuilds the images without looking for
   newer agent programs.
-- `git diff agents` shows exactly which versions and checksums the next
-  build will trust.
+- `git diff agents` shows which versions and checksums the next build will
+  accept. The build checks every downloaded file against them.
+- `cat VERSION` prints the version of agent-sandbox you have.
+  [CHANGELOG.md](../CHANGELOG.md) lists what changed.
+- If `upgrade` stops with `the CLI pins were not moved`, nothing was
+  changed. Read the lines above that message.
 
-To see which version of agent-sandbox you have:
+### The base images
 
-```bash
-cat VERSION
-```
+The container images are built on two published base images. The file
+`images/PINS` names each by an exact fingerprint, so a build always starts
+from the same contents. The project fills these in; you do not need to do
+anything.
 
-[CHANGELOG.md](../CHANGELOG.md) lists what changed between versions.
+The script `scripts/pin-images.sh` moves them to whatever is current. It
+rewrites `images/PINS` and the files under `services/`. Use it only if you
+intend that, and follow it with `./sandbox upgrade --keep-clis`. The
+fingerprints in the project were recorded on an x86-64 machine; whether
+they work unchanged on an ARM machine has not been checked.
 
-### About pinned images
+### The secret scanner
 
-The container images are built on top of published base images. This
-repository records each base image by its **digest**, an exact fingerprint
-of its contents, in the file `images/PINS`. That is called pinning. It means
-nobody can swap the contents without the build noticing.
-
-The pins are already filled in when you download the project. You need
-`scripts/pin-images.sh` in two cases only:
-
-- `./sandbox doctor` reports `images/PINS still has UNPINNED base images`;
-- you want to move to newer base images than the project recorded.
-
-**VM, sandboxer:**
-
-```bash
-scripts/pin-images.sh
-```
-
-It downloads each base image and prints one `old -> new` line for each,
-ending with `pin-images: done.` Follow it with `./sandbox upgrade
---keep-clis` to rebuild on the new base. You do not need to commit anything.
-
-> **Open question.** The recorded pins have not been confirmed by this guide
-> on ARM (`aarch64`) machines. If a build fails there with an error about
-> the image's platform or architecture, run `scripts/pin-images.sh` and try
-> again.
-
-### Update gitleaks
-
-gitleaks was installed by hand, so the operating system does not update it.
-To move to a newer release, repeat
-[Install, step 7](01-install.md#7-install-gitleaks) with the new version
-number in the line `v=8.30.1`. The checksum check in that step applies to
-whichever version you choose. Version 8.30.1 is the one the project tested.
+gitleaks was installed by hand, so system updates do not touch it. To move
+to another release, repeat
+[Install, step 7](01-install.md#7-install-the-secret-scanner) with the new
+version number in place of `8.30.1` everywhere in that step. The sandbox
+needs 8.18 or newer; 8.30.1 is the release the project ran.
 
 ## Back up and restore
 
-agent-sandbox has **no built-in backup or restore command**. The sandbox is
-designed to be thrown away: sessions are temporary, and the VM itself
-should be something you can delete. What matters is getting your work *out*.
+agent-sandbox has no backup or restore command. It is built to be thrown
+away: a session is temporary, and so is the VM. What needs protecting is
+your work, and the way to protect it is to get it off the VM.
 
-### What holds data, and what to do about it
-
-| Data | Where it is on the VM | How to protect it |
+| What | Where on the VM | What to do |
 |---|---|---|
-| The agent's work | The session's workspace on the disk store | `./sandbox export`, then push it. This is the supported way out. |
-| Exported work | `~/agent-sandbox-out/<session>/repo.git` | Push it, or collect it from your workstation (below). |
-| Your settings | `~/.config/agent-sandbox/settings` | Copy the file to your workstation (below). |
-| Sites you allowed | `~/.config/agent-sandbox/allowlist.local` | Copy the file to your workstation (below). |
-| The model credential | The keyring | Do not back it up. Create a new one if the VM is lost, and revoke the old one. |
-| Session records | `~/.local/state/agent-sandbox/` | Not useful without the session's containers. Do not back it up. |
-
-Work that was never committed and exported exists only in the session's
-workspace. If the VM is lost, it is lost.
+| The agent's work in a session | The session's workspace | `./sandbox export`. Work that is not committed and exported exists nowhere else. |
+| Exported work | `~/agent-sandbox-out/<session>/repo.git` | Push it, or fetch it from your workstation. |
+| Your settings | `~/.config/agent-sandbox/settings` | Copy to your workstation if you changed them. |
+| Sites you allowed | `~/.config/agent-sandbox/allowlist.local` | Copy to your workstation. |
+| The model credential | The keyring | Do not copy it. Create a new one on a new VM. |
+| Session records | `~/.local/state/agent-sandbox/` | Nothing to back up. They are of no use without the session's containers. |
 
 ### Copy exported work to your workstation
 
-**Workstation**, inside your own copy of the repository:
+**Workstation,** inside your own copy of the repository:
 
 ```bash
-git fetch sandbox:agent-sandbox-out/<session>/repo.git agent/<session>
+git fetch sandboxer@<vm-address>:agent-sandbox-out/<session>/repo.git agent/<session>
 git branch agent/<session> FETCH_HEAD
 ```
 
-The first line collects the branch; the second gives it a name on your
-workstation. Once it is pushed to GitHub or GitLab, it is as safe as the
-rest of your repository.
+The first line collects the branch. The second keeps it under its name in
+your copy.
 
 ### Copy your settings to your workstation
 
 **Workstation:**
 
 ```bash
-scp sandbox:.config/agent-sandbox/settings ./agent-sandbox-settings.backup
-scp sandbox:.config/agent-sandbox/allowlist.local ./agent-sandbox-allowlist.backup
+scp sandboxer@<vm-address>:.config/agent-sandbox/settings agent-sandbox-settings.txt
+scp sandboxer@<vm-address>:.config/agent-sandbox/allowlist.local agent-sandbox-allowlist.txt
 ```
 
-The second line reports `No such file or directory` if you have never used
-`./sandbox allow`. That is fine. Neither file contains a credential.
+The second line answers `No such file or directory` if you never used
+`./sandbox allow`. Neither file holds a credential.
 
-### Restore settings on a new VM
+### Restore on a new VM
 
-> **Not tested.** This procedure follows from where the sandbox reads its
-> files, but it has not been run.
+> **Not tested.** These steps follow from where the sandbox reads its
+> files. Nobody has run them.
 
-1. Set up the new VM by following [Install](01-install.md) to the end.
-2. **VM, sandboxer.** Run `./sandbox doctor` once, so the settings folder is
-   created.
-3. **Workstation:**
+1. Set up the new VM with [Install](01-install.md), through step 9. Running
+   the doctor there creates the settings folder.
+2. **Workstation:**
 
    ```bash
-   scp ./agent-sandbox-settings.backup sandbox:.config/agent-sandbox/settings
-   scp ./agent-sandbox-allowlist.backup sandbox:.config/agent-sandbox/allowlist.local
+   scp agent-sandbox-settings.txt sandboxer@<vm-address>:.config/agent-sandbox/settings
+   scp agent-sandbox-allowlist.txt sandboxer@<vm-address>:.config/agent-sandbox/allowlist.local
    ```
 
-4. **VM, sandboxer.** Run `./sandbox doctor` again and read its output.
-5. Store the model credential again with `./sandbox login`.
+3. **VM, as sandboxer:** run `./sandbox doctor` and read every line.
+4. Create the keyring and store the credential again
+   ([Install, steps 10 and 11](01-install.md#10-optional-create-a-keyring)).
 
-A snapshot of the whole VM, made with your provider's own tools, is another
-way to keep a copy. This project has not tested restoring from one.
-Remember that a VM that has run untrusted code is only as trustworthy as
-that code.
+Sessions cannot be moved to another VM. Export their work instead.
 
 ## Logs
 
-Each container of a session writes a log, which Podman collects from
-outside the container. The agent cannot edit them.
+Each container of a session writes a log. Podman collects the logs from
+outside the containers, so the agent cannot edit them.
 
-**VM, sandboxer:**
+**VM, as sandboxer:**
 
 ```bash
 ./sandbox logs proxy
-./sandbox logs sidecar
-./sandbox logs agent
-./sandbox logs service
-./sandbox logs relay
 ```
 
-| Log | What it holds |
+| Command | What the log holds |
 |---|---|
-| `proxy` | One line per network request, allowed or refused, with the site asked for. `TCP_DENIED/403` marks a refusal. |
-| `sidecar` | One line per model request: time, model, any web search query, the result, and how much of the request limit is left. Never a credential. |
-| `agent` | Whatever the agent's program printed. Treat it as written by the agent. |
-| `service` | The output of databases started with `--service`. |
-| `relay` | Only with `--git-relay`: which branch each push named and whether it was let through. |
+| `./sandbox logs proxy` | One line for each network request: when, which site, and whether it was let through. Refused requests show `403`. |
+| `./sandbox logs sidecar` | One line for each model request: when, which model, the result, how many requests are left in the budget, and any web search made. No credential is ever written. |
+| `./sandbox logs agent` | Whatever the agent's own program printed. Treat it as written by the agent. |
+| `./sandbox logs service` | The output of databases started with `--service`. |
+| `./sandbox logs relay` | Only with `--git-relay`: what the agent tried to push. |
 
-With more than one session, name the one you mean:
+`./sandbox logs` with no word after it shows the proxy's log. Each command
+prints the whole log once; it does not follow along.
+
+With more than one session:
 
 ```bash
 SANDBOX_SESSION=<session> ./sandbox logs proxy
 ```
 
-Only the proxy and sidecar logs are a trustworthy record of what happened.
-
 Limits to know:
 
-- **Each log is capped at 10 MB.** When it is full, Podman empties it and
-  starts again. An agent that causes a great deal of logging can push
-  earlier entries out.
-- **Logs are deleted with the session.** `./sandbox destroy` removes them.
-  To keep a log, save it to a file first:
+- **Only the proxy's and the helper's logs are a record of what happened.**
+  The agent's log is whatever the agent chose to print.
+- **Each log is limited to 10 MB.** An agent that causes a great deal of
+  logging can push older lines out.
+- **Logs go when the session goes.** `destroy` removes them. To keep one,
+  save it to a file first:
 
   ```bash
-  ./sandbox logs proxy > ~/proxy-<session>.log
+  ./sandbox logs proxy > ~/proxy-log.txt
   ```
 
-### Advanced: keeping logs after a session ends
+Two more places hold diagnostic notes, inside
+`~/.local/state/agent-sandbox/<session>/`: the file `watchdog.log` and, if
+a session was stopped for growing too large, the file `stopped`.
 
-> **Not tested, and a change to the program itself.** Skip this unless you
-> need a permanent record and are comfortable editing a script.
+The folder `extras/host-audit/` contains optional rule files for three
+auditing tools. They need administrator rights, they only record and stop
+nothing, and their own headers say they were never loaded or tested.
 
-The way logs are collected is set in one place: the function
-`_topo_hardening` in the file `topology.sh`, in these two lines:
+## Look after credentials
 
-```
---log-driver=k8s-file
---log-opt max-size=10m
-```
+[Credentials](03-credentials.md) has the instructions. The recurring tasks:
 
-The project's notes say that changing them to the following sends logs to
-the system journal instead, where `destroy` does not remove them:
+| Task | When |
+|---|---|
+| Replace the stored Claude subscription token | Before it is a year old. Run `claude setup-token` and `./sandbox login` again. |
+| Revoke the model credential | When the VM is deleted or lost, or you suspect a leak. |
+| Delete git tokens you created for sessions | When each session is finished. |
+| Check the billing settings of the model account | Now and then. |
+| Type the keyring password | After each restart; the sandbox asks. |
 
-```
---log-driver=journald
---log-opt tag={{.Name}}
-```
-
-They are then read with
-`journalctl --user CONTAINER_NAME=<session>-proxy`. This is not the default
-because the default promise is that nothing of a session remains. A later
-`git pull` may conflict with this edit.
-
-`extras/host-audit/` holds optional rules for auditing tools that watch the
-containers from outside. They need administrator rights to load and
-[have not been tested](../extras/host-audit/README.md) by the project.
-
-## Credentials
-
-Full instructions are in [Credentials](03-credentials.md). The maintenance
-tasks are:
-
-| Task | When | How |
-|---|---|---|
-| Replace the Claude subscription token | Before it is one year old | [Revoking and replacing](03-credentials.md#revoking-and-replacing-a-credential) |
-| Revoke the model credential | The VM is lost or deleted, or you suspect a leak | The same section |
-| Delete git tokens | When a session is finished | On GitHub or GitLab; or let them expire |
-| Check the account's billing settings | Now and then | Confirm extra usage is still switched off on the dedicated account |
-| Unlock the keyring | After each restart | `run`, `resume` and `login` ask for the password themselves |
-
-## Keeping the VM tidy
+## Tidy up
 
 **See which sessions exist:**
 
@@ -353,36 +324,43 @@ ls -d ~/.local/state/agent-sandbox/asb-*
 df -h /var/lib/agent-sandbox-store
 ```
 
-**Remove a finished session.** Export first; `destroy` does not ask:
+**Remove one finished session.** Export first; `destroy` asks nothing.
 
 ```bash
 ./sandbox export
 ./sandbox destroy
 ```
 
-**Remove every session at once:**
+**Remove all sessions:**
 
 > **Warning.** This deletes the workspace of every session, exported or
-> not, without asking. Check the list of sessions above first.
+> not, without asking.
 
 ```bash
 ./sandbox destroy --all
 ```
 
-**Delete an old export** you have already pushed or copied. Check the path
-carefully before pressing Enter; replace `<session>` with the one session
-name:
+**Delete an export** you no longer need. List them first:
+
+```bash
+ls ~/agent-sandbox-out/
+```
+
+Then delete one, replacing the placeholder with a name from that list:
 
 ```bash
 rm -rf ~/agent-sandbox-out/<session>
 ```
 
-## When you are finished with the VM
+> **Warning.** `rm -rf` deletes without asking and cannot be undone. Check
+> the name before you press Enter.
 
-1. Export and push or copy out any work you need.
+## When you no longer need the VM
+
+1. Export, and push or fetch, the work you want.
 2. Revoke the model credential
-   ([Credentials](03-credentials.md#revoking-and-replacing-a-credential)).
-3. Delete any git tokens you created.
+   ([Credentials](03-credentials.md#revoke-or-replace-a-credential)).
+3. Delete the git tokens you made.
 4. Delete the VM with your provider's tools.
 
 Next: [Troubleshooting](07-troubleshooting.md).

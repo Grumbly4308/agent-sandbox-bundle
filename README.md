@@ -1,126 +1,99 @@
 # agent-sandbox
 
 agent-sandbox lets an AI coding assistant work on one of your code projects
-without trusting it with anything else.
+while keeping it away from everything else you have.
 
-AI coding assistants ("agents") such as Claude Code and Codex read files, run
-commands and use the network. A hidden sentence in a web page or a README can
-turn a helpful agent into one that works for somebody else. agent-sandbox
-assumes that will happen and limits the damage. The agent runs inside a
-locked-down **container** (a walled-off group of programs) that has:
+## What it is for
 
-- **one copy of one repository**, and none of your other files;
-- **none of your logins**: no model account login, no git token, no SSH key;
-- **no internet access** except a short list of sites you approve;
-- **a cap** on how many requests it may send to the AI model.
+AI coding assistants, called **agents**, read files, run commands and use
+the network. That is what makes them useful. It is also the risk: a
+sentence hidden in a web page or a document can turn a helpful agent into
+one that works against you.
 
-When the agent is done, you bring its work out, read it, and only then send
-it to GitHub or GitLab yourself.
+agent-sandbox does not try to make the agent behave. It assumes the agent
+may go wrong and limits what it can reach. The agent runs in a **container**
+(a walled-off group of programs) on a machine set aside for the purpose,
+with:
 
-> **Status: version 2.0.0, checked on one real machine.** Every protection
-> was tested on Debian 13 with rootless Podman 5.4.2 in October 2026.
-> Ubuntu 26.04 LTS, Fedora and macOS have **not** been tested by this
-> project.
-> [What has been verified](docs/08-verification.md) has the details.
+- one copy of one repository, and none of your other files;
+- none of your logins: not your model account, not your git account;
+- no internet access, apart from a short list of sites you approve;
+- a ceiling on how many requests it may send to the AI model.
 
-## Who this guide is for
+When the agent has finished, you bring its work out, read it, and send it
+on yourself.
 
-Someone who wants to run an AI coding agent safely on a virtual machine (VM)
-and has little or no command-line experience. Every command is written out,
-and each step says what you should see.
+It works with three agents: Claude Code, Codex and OpenCode.
 
-The guide covers these operating systems, each assumed to be freshly
-installed and unmodified:
+## Where it runs
 
-- **Debian 13 "trixie"**: the system the project was tested on.
-- **Ubuntu 26.04 LTS**: same steps with small differences, not yet tested.
-- **Fedora 41 or newer**: its own commands where they differ, not yet
-  tested.
-- **macOS**: a short section at the end of the install page, not yet
-  tested.
+On a virtual machine (VM) kept for this purpose. The guide covers a freshly
+installed VM running **Debian 13 "trixie"** or **Ubuntu 26.04 LTS**.
 
-## What you need before starting
+## Before you start
 
-- A new VM you can throw away: 4 CPU cores, 8 GB of memory, 50 GB of disk.
-- A computer with a web browser and an SSH client, to reach the VM.
-- A **dedicated** Claude or ChatGPT account (or an API key with a spending
-  limit) used only for the sandbox. Not your everyday account.
-- A code repository on GitHub or GitLab for the agent to work on.
+You need:
 
-[Install](docs/01-install.md#1-what-you-need) has the full list.
+- a new VM that you are willing to delete afterwards: 12 GB of memory (or
+  8 GB with reduced settings), 2 or more processor cores, 50 GB of disk;
+- a computer with an SSH program and a web browser, to reach the VM;
+- a login for an AI model: a Claude or ChatGPT subscription, or an API
+  key. The sandbox uses it to let the agent talk to the model;
+- a git repository for the agent to work on.
 
-## Start here
+## How far it has been tested
 
-Read these in order the first time.
+| | |
+|---|---|
+| The sandbox's protections | Checked on one real machine: Debian 13 with Podman 5.4.2, in October 2026. |
+| Ubuntu 26.04 LTS | Not tested. |
+| The install procedure, from a fresh system to the end | Not yet followed on either system. |
+| Features added since October 2026 | Covered by automated tests only. Each is marked in the guides. |
 
-| Step | Page | What it covers |
+[Reference](docs/09-reference.md#known-limitations) has the full list, and
+[What has been verified](docs/08-verification.md) is the project's own
+record of the test.
+
+## The guides
+
+Read these in order the first time:
+
+| | Page | What it covers |
 |---|---|---|
-| 1 | [Install](docs/01-install.md) | From a new VM to a machine that is ready to run an agent |
-| 2 | [Everyday use](docs/02-everyday-use.md) | Start a session, check on it, get back into it, bring the work out, clean up |
-| 3 | [Maintenance](docs/06-maintenance.md) | Updates, backups, logs, changing credentials |
-| 4 | [Troubleshooting](docs/07-troubleshooting.md) | Symptoms, safe checks, and what to do next |
+| 1 | [Install](docs/01-install.md) | Preparing the VM, step by step |
+| 2 | [Everyday use](docs/02-everyday-use.md) | Starting, checking, stopping and resuming a session; collecting the work |
+| 3 | [Maintenance](docs/06-maintenance.md) | Updates, backups, logs, credentials, tidying up |
+| 4 | [Troubleshooting](docs/07-troubleshooting.md) | What you see, what to check, what to do |
 
-Look these up when you need them.
-
-| Page | What it covers |
-|---|---|
-| [Credentials](docs/03-credentials.md) | Which logins and tokens exist, where each one is kept, how to revoke them |
-| [Network access](docs/04-network-access.md) | Which sites the agent can reach and how to add or remove one |
-| [Agents, toolchains and services](docs/05-agents-and-toolchains.md) | Choosing Claude Code, Codex or OpenCode; what is installed; databases |
-| [Reference](docs/09-reference.md) | Every command, option, setting and file location; known limitations |
-
-Design and history, kept as written by the project.
+Look these up when you need them:
 
 | Page | What it covers |
 |---|---|
-| [Threat model](docs/00-threat-model.md) | What the sandbox protects, what it does not, and every protection with its test |
-| [What has been verified](docs/08-verification.md) | What the real test run proved and what is still unproven |
-| [Changelog](CHANGELOG.md) | What changed, version by version |
-| [Archive of the first real run](docs/archive/phase-b/README.md) | The plan, results and logs of the October 2026 test |
+| [Credentials](docs/03-credentials.md) | Which logins and tokens exist, where they are kept, how to cancel them |
+| [Network access](docs/04-network-access.md) | Which sites the agent can reach, and how to change that |
+| [Agents, toolchains and services](docs/05-agents-and-toolchains.md) | Choosing an agent, its tools, and a database |
+| [Reference](docs/09-reference.md) | Requirements, every command and setting, file locations, limitations, open questions |
 
-## The short version
+The project's own records, kept as they were written:
 
-Once the VM is set up, working with an agent looks like this. Each command is
-explained in [Everyday use](docs/02-everyday-use.md).
+| Page | What it is |
+|---|---|
+| [Threat model](docs/00-threat-model.md) | The design: what is protected, what is not, and each protection with its test |
+| [What has been verified](docs/08-verification.md) | The record of the run on a real machine |
+| [Changelog](CHANGELOG.md) | What changed, and why |
+| [Archive](docs/archive/phase-b/README.md) | The plan, results and logs of that run |
 
-```bash
-./sandbox doctor      # check that this machine is safe to use
-./sandbox run https://github.com/<you>/<project>.git
-./sandbox resume      # get back into the session later
-./sandbox export      # bring the work out and read it
-./sandbox push        # send it to GitHub, from a clean copy
-./sandbox destroy     # remove the session
-```
+## At a glance
 
-Text in angle brackets, such as `<you>`, is a placeholder. Replace it,
-brackets included, with your own value.
-
-## What is in this repository
-
-```
-sandbox                  the launcher: the one program you run
-topology.sh              how each container, network and volume is created
-seccomp/                 the system-call filter for the agent's container
-images/                  how the container images are built
-agents/<name>/           one folder per agent: installer, launcher, notes
-services/<name>/         databases and caches that can run beside the agent
-policy/                  the default site allowlist and the export rules
-scripts/                 doctor, verify, export and other helpers
-extras/                  optional, untested: host auditing and VM recipes
-docs/                    the guides listed above
-tests/                   checks that need no container runtime
-```
-
-## For developers: running the tests
+Once the VM is set up, a working session looks like this:
 
 ```bash
-make test
+./sandbox doctor               # is this machine in order?
+./sandbox run <repository>     # start a session; the agent opens
+./sandbox export               # bring the work out and review it
+./sandbox push                 # send it to your repository
+./sandbox destroy              # remove the session
 ```
 
-This runs every test that needs no container runtime. It needs `make`,
-`bash`, `git`, `jq`, `shellcheck` and Node.js 22 or newer;
-[Reference](docs/09-reference.md#for-developers-what-the-tests-need) has the
-install commands. It proves what the code
-asks Podman to do. It does not prove Podman does it; that is the job of
-`./sandbox verify` on a real host, recorded in
-[What has been verified](docs/08-verification.md).
+`<repository>` is a placeholder for your repository's address.
+[Everyday use](docs/02-everyday-use.md) explains each line.

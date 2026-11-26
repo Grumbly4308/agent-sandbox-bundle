@@ -1,191 +1,171 @@
-# Everyday use: start, check, stop and clean up
+# Everyday use
 
-This page assumes the VM is set up as described in [Install](01-install.md).
-It shows how to start an agent, check on it, get back into it, bring its
-work out, and remove it.
+This page shows how to start an agent, check on it, stop it, get back to it,
+collect its work and remove it. It assumes the VM is set up as described in
+[Install](01-install.md).
 
-All commands on this page are typed on the **VM as `sandboxer`**, inside the
-folder `~/agent-sandbox`, unless a block says **Workstation**. They are the
-same on Debian 13, Ubuntu 26.04 and Fedora.
+Unless a block says otherwise, every command is typed on the **VM, as
+`sandboxer`, inside the folder `~/agent-sandbox`**. Commands are the same on
+Debian 13 and Ubuntu 26.04.
 
-## Words used on this page
+## How it works, in one minute
 
-- **Session**: one agent working on one copy of one repository. A session is
-  created by `./sandbox run` and stays until you remove it with
-  `./sandbox destroy`.
-- **Session name**: the name `run` prints for a session. It looks like
-  `asb-<project>-<six characters>`.
-- **Workspace**: the session's copy of your repository.
-- **Commit**: a saved set of changes in git. **Only committed work can leave
-  a session.**
-- **Export**: bringing the session's commits out for you to read.
+- You start a **session**: one agent working on one copy of one repository.
+- The repository is copied on the VM and handed to the agent as a single
+  file. The agent works on a **branch** of its own, named
+  `agent/<session name>`.
+- The agent cannot send its work anywhere. You **export** it, which brings
+  out the agent's saved changes (**commits**) and prints a review.
+- You read the review, then **push** the branch to your repository
+  yourself.
+- You **destroy** the session when you are done.
 
-## The normal cycle
+A session stays until you destroy it. Closing the terminal, losing the
+connection or leaving the agent does not end it.
 
-```bash
-ssh sandbox                     # on your workstation
-tmux new -s sandbox             # or: tmux attach -t sandbox
-cd ~/agent-sandbox
-./sandbox run <repository>      # start a session
-#   ... give the agent a task, ask it to commit, leave the agent ...
-./sandbox export                # bring the work out and read it
-./sandbox push                  # send it to GitHub or GitLab
-./sandbox destroy               # remove the session
-```
+> **How much of this is tested.** Starting a session, the protections,
+> export and push were run on the project's Debian 13 test machine in
+> October 2026. Features added since then are marked **Not tested** below:
+> they pass the project's automated tests, which use a stand-in for Podman,
+> but have not been run on a real machine.
 
-The rest of this page explains each line.
+## Before the first session: how will the work reach your repository?
 
-## Before your first session: choose how work gets back to GitHub
+Sending the agent's work on needs a git login for your repository. The
+agent never gets one. The question is whether the **VM** gets one. Pick one
+of these before you start, because it decides how you type the first
+command.
 
-The agent works on a copy of your repository inside the VM. Sending its work
-to GitHub or GitLab needs a git credential. Where that credential lives
-matters: never put your personal SSH key or a token that reaches all your
-repositories on the VM. Choose one of two ways **before** you start, because
-the first one is chosen at `run`.
+| Way | The VM holds | Best when |
+|---|---|---|
+| **A. Nothing on the VM.** Your workstation sends the code in and fetches the result. | No git login at all | You want the VM to hold as little as possible. |
+| **B. A token for one repository, for one session** (`--git-token`). | One token, in memory, until the session is destroyed | You want to push from the VM. **Not tested** on a real machine. |
 
-### Option 1: a token for one repository, for one session
+A third way exists: git logins that the `sandboxer` account already has,
+such as an SSH key in its home folder, are used as they are. This guide
+does not set that up, and a key or token that reaches all your repositories
+should not be kept on the VM.
 
-You create a token that can reach **only this one repository** and type it
-in when you start the session. The sandbox holds it in memory, uses it on
-the VM to copy the repository and to push, never writes it to a file, never
-gives it to the agent, and forgets it at `destroy`.
+### Way A: prepare a landing place on the VM
 
-**Workstation, in the browser, on GitHub:**
-
-1. Click your profile picture, then **Settings**.
-2. At the bottom of the left menu, click **Developer settings**.
-3. Click **Personal access tokens**, then **Fine-grained tokens**, then
-   **Generate new token**.
-4. Give it a name such as `sandbox <repository name>`. Choose the shortest
-   expiration that fits your work, for example 7 days.
-5. Under **Repository access**, choose **Only select repositories** and pick
-   the one repository.
-6. Under **Repository permissions**, set **Contents** to **Read and write**.
-   If you want `./sandbox pr` to open the pull request for you, also set
-   **Pull requests** to **Read and write**. Leave everything else alone.
-7. Click **Generate token** and copy it. GitHub shows it only once. Keep it
-   in your password manager until you are done.
-
-GitHub's menus change from time to time; these names are as recorded by the
-project in 2026.
-
-On GitLab, use a project access token with the `write_repository` scope,
-created under the project's **Settings**, then **Access tokens**.
-
-### Option 2: no git credential on the VM at all
-
-The VM never holds a git credential. Your workstation, which already has
-your git login, sends the code to the VM over SSH and collects the result.
-
-**VM, sandboxer.** Create an empty repository for the code to land in:
+**VM, as sandboxer.** Create an empty repository for the code:
 
 ```bash
 mkdir -p ~/repos
 git init --quiet --bare --initial-branch=main ~/repos/project.git
 ```
 
-**Workstation**, inside your own copy of the repository:
+**Workstation,** inside your own copy of the repository:
 
 ```bash
-cd <your-clone>
-git push sandbox:repos/project.git main
+git push sandboxer@<vm-address>:repos/project.git main
 ```
 
-`sandbox` is the name you set up in `~/.ssh/config` during install. If your
-main branch has another name, such as `master`, use that name instead of
-`main` in **both** blocks.
+If your main branch has another name, use it in place of `main` in both
+blocks.
 
-**Success looks like:** the push ends with a line containing `[new branch]`.
+**You should see:** the push ends with a line containing `[new branch]`.
+
+### Way B: create a token for the one repository
+
+Create the token on your git service, limited to the one repository, with
+permission to read and write its contents and the shortest expiry that fits
+your work. On GitLab that is a project access token with the
+`write_repository` scope. On GitHub it is a fine-grained personal access
+token for that single repository. Keep it in a password manager until you
+need it.
+
+The repository address must start with `https://`.
 
 ## Start a session
 
-### 1. Open tmux
-
-`tmux` keeps your terminal alive on the VM if your SSH connection drops.
-
-```bash
-tmux new -s sandbox
-cd ~/agent-sandbox
-```
-
-- To leave tmux running in the background: press Ctrl+B, release, then
-  press D.
-- To come back after a dropped connection: `ssh sandbox`, then
-  `tmux attach -t sandbox`.
-
-### 2. Run
-
-**Option 1** (a token):
-
-```bash
-./sandbox run https://github.com/<you>/<project>.git --git-token
-```
-
-It asks for `A git token that can read and push that one repository and
-nothing else:`. Paste the token and press Enter. Nothing appears as you
-paste.
-
-**Option 2** (no git credential):
+**Way A:**
 
 ```bash
 ./sandbox run ~/repos/project.git
 ```
 
-To use Codex instead of Claude Code, add `--agent codex` to either line.
-Store its credential first; see
-[Credentials](03-credentials.md#codex-with-a-chatgpt-plan).
+**Way B:**
 
-More options, such as limits and a database, are listed in
-[Reference](09-reference.md#options-for-run).
+```bash
+./sandbox run https://<git-host>/<you>/<project>.git --git-token
+```
 
-### 3. What to expect on the first run
+It asks for `A git token that can read and push that one repository and
+nothing else:`. Paste the token and press Enter. Nothing shows as you
+paste.
+
+To choose another agent or other options, see
+[Agents, toolchains and services](05-agents-and-toolchains.md) and the
+[option list](09-reference.md#options-for-run).
+
+### What you will see
 
 In this order:
 
-1. A summary of how much of the VM's memory the session may use, and where
-   its workspace is kept.
-2. A line starting `==> cloning`. The repository is copied **on the VM**,
-   outside the container, and handed to the sandbox as a single file.
-3. **First run only:** the container images are built. This prints many
-   screens of text and took 10 to 20 minutes in the project's test. Let it
-   run. Later sessions skip it.
-4. A line `==> creating session asb-...`. **That is the session name.** Write
-   it down.
-5. A line `==> checking the barriers (verify --quick)`, followed by many
-   lines marked `PASS` or `SKIP`. This happens the first time and again when
-   something underneath has changed.
-6. A line saying the session `has no time limit (it runs until you destroy
-   it)` and how many model requests it may make.
-7. The agent itself, with **no login prompt**. If it asks a first-time
-   question, such as a colour theme or whether to trust the folder, answer
-   it.
+1. `This session may use up to ... of this host's memory:` with a short
+   breakdown, then `Its workspace is on disk: up to 4g of the store at
+   /var/lib/agent-sandbox-store.`
+2. If no credential is stored: a prompt, `Credential for claude (oauth),
+   used for this session only:`. Paste your model credential. It is used
+   for this session and not saved.
+3. `==> cloning ... on this host`.
+4. **First time only:** lines starting `==> building`, each followed by a
+   long stream of build output. Three container images are built from
+   downloads, so this takes several minutes. The project's records do not
+   state how long.
+5. `==> creating session asb-...`. **This is the session name.** Write it
+   down.
+6. `==> importing branch agent/asb-...`.
+7. **First time, and again whenever the images or the system change:**
+   `==> checking the barriers (verify --quick)`, then one line per check,
+   each starting `PASS` or `SKIP`, and a closing count. On the project's
+   test machine this was 72 passed and 13 skipped.
+8. `Session asb-... has no time limit (it runs until you destroy it), at
+   most 500 model requests.`
+9. `From here on every byte on this screen is the agent's. Do not type a
+   password into it.`
+10. The agent's own screen.
 
-> **Warning.** If any barrier line says `FAIL`, the session is not started.
-> Read the line and go to [Troubleshooting](07-troubleshooting.md#a-barrier-check-fails-at-start).
-> Do not work around it.
+> **Warning.** If any check says `FAIL`, the session is not started and
+> what was made of it is removed. Do not look for a way around it. See
+> [Troubleshooting](07-troubleshooting.md#a-barrier-check-says-fail).
 
-> **Warning.** From here on, everything on screen comes from the agent.
-> **Never type a password or a token into it.**
+> **Warning.** Once the agent's screen is showing, treat everything on it
+> as written by the agent. Never type a password or a token into it.
 
-### 4. Give the agent a task
+A line starting `warning: agents/.../install.sh pins` may also appear. It
+only says a newer version of the agent program exists; see
+[Maintenance](06-maintenance.md#update-agent-sandbox-and-the-agent-programs).
 
-Type what you want, and **always end with "and commit it"**. Only committed
-work leaves the session. For example:
+### Give the agent a task
 
-> Read the README and fix the first typo you find. Commit it.
+Type what you want done. **Ask it to commit when it is finished.** Only
+commits leave a session. For example:
 
-By default the agent asks before it runs commands. Answer its questions.
+> Read the README and fix any spelling mistakes. Commit the change.
 
-### 5. Leave the agent
+The agent asks before it runs commands, unless you started the session with
+`--auto`.
 
-Type `/exit` in Claude Code, or `/quit` in Codex, and press Enter. You are
-back at the VM's prompt. The sandbox prints that the session `is still
-there, holding its workspace`. Nothing is lost until you destroy it.
+### Leave the agent
+
+Leave the agent's program in its own way. In Claude Code, type `/exit` and
+press Enter. The sandbox then prints:
+
+```
+The agent's CLI has exited. Session <session> is still there, holding its workspace.
+  carry on with it:     SANDBOX_SESSION=<session> ./sandbox resume
+  bring the work out:   SANDBOX_SESSION=<session> ./sandbox export
+  remove the session:   SANDBOX_SESSION=<session> ./sandbox destroy
+```
+
+The same happens if your connection drops. Nothing is lost.
 
 ## Check what is running
 
-There is no `status` or `list` command. Use these instead. Both only read;
-they change nothing.
+There is no `status` or `list` command. These three only look; they change
+nothing.
 
 **Which sessions exist:**
 
@@ -193,8 +173,7 @@ they change nothing.
 ls -d ~/.local/state/agent-sandbox/asb-*
 ```
 
-Each line that ends in a session name is a session. `No such file or
-directory` means there are none.
+One line per session. `No such file or directory` means there are none.
 
 **Which of their containers are running:**
 
@@ -202,51 +181,65 @@ directory` means there are none.
 podman ps --filter label=agent-sandbox.session
 ```
 
-Each row is one container of a session. A session normally has an agent, a
-proxy, a credential sidecar and a keeper. An empty table means nothing is
-running, although sessions may still exist and can be resumed.
+One row per running container. A running session shows four: names ending
+in `-keeper`, `-proxy`, `-credsidecar` and `-agent`. An empty table with a
+session still listed above means that session is stopped and can be
+resumed.
 
-**Is the machine itself still in good order:**
+**Whether the machine is still in order:**
 
 ```bash
 ./sandbox doctor
 ```
 
-## Get back into a session (resume)
+## Get back into a session
+
+> **Not tested** on a real machine.
 
 ```bash
 ./sandbox resume
 ```
 
-`resume` is the answer to "the agent exited", "I closed the terminal", "the
-time limit passed" and "the VM restarted". It starts whatever part of the
-session is stopped and puts you back in the agent, in the same workspace.
+What it does depends on the state of the session:
 
-What does **not** come back after a restart or a time limit is anything that
-was only in memory: the agent's conversation, its home folder, `/tmp`, and
-the data of a database started with `--service`. The files in the workspace
-do come back. So ask the agent to write anything you want to keep, such as
-notes or a plan, **into a file in the repository, and to commit it**.
+| The session is | `resume` prints | What happens |
+|---|---|---|
+| Running, and you had only left the agent | `==> session ... is running; attaching` | You are back in the agent at once. Nothing else changes. |
+| Stopped: after a restart of the VM, a time limit, or a size limit | `==> session ... is stopped (...); starting it again` | Its containers are started again, the credential is handed over again, and you are put back in the agent. |
 
-With Claude Code, this picks up the earlier conversation, as long as the
-session's container has not been stopped in between:
+After a restart of a stopped session, know what is and is not kept:
+
+- **Kept:** everything in the workspace, which is the repository and its
+  package caches.
+- **Lost:** the agent's home folder and `/tmp`, which are held in memory.
+  If the agent's program keeps its conversation there, the conversation is
+  gone. Data in a database started with `--service` is lost too.
+- **Reset:** the count of model requests starts again from zero, and a
+  time limit starts again in full. `resume` says so.
+- **Not remembered:** `--auto`, and a git token typed with `--git-token`.
+
+So ask the agent to write anything you want to keep, such as notes or a
+plan, into a file in the repository and commit it.
+
+Anything after `--` is handed to the agent's program. The project's
+changelog gives this example for Claude Code, to continue the earlier
+conversation while the session has not been stopped in between:
 
 ```bash
 ./sandbox resume -- --continue
 ```
 
-If `resume` had to restart the session, the count of model requests starts
-again from zero, and `resume` says so.
-
 ## Stop a session
 
-There is no separate `stop` command. You have three choices:
+There is no `stop` command. The choices are:
 
-| You want to | Do this | What happens |
+| You want | Do this | Result |
 |---|---|---|
-| Pause your own work | Leave the agent (`/exit` or `/quit`) | The session's containers keep running and keep their memory. `resume` returns at once. |
-| Have sessions stop on their own | Start with `--ttl`, for example `./sandbox run <repository> --ttl 4h` | After that time Podman stops the session's containers. The workspace stays. `resume` starts them again. |
-| End the session for good | `./sandbox export`, then `./sandbox destroy` | Everything of the session is removed. See below. |
+| To pause your own work | Leave the agent | The session keeps running and keeps its memory. |
+| Sessions that stop by themselves | Start with a time limit, for example `./sandbox run <repository> --ttl 4h` | When the time is up, Podman stops the session's containers. The work stays. `resume` starts it again. |
+| To end it for good | `./sandbox export`, then `./sandbox destroy` | Everything of the session is removed. |
+
+By default a session has no time limit.
 
 ## Bring the work out and read it
 
@@ -254,174 +247,162 @@ There is no separate `stop` command. You have three choices:
 ./sandbox export
 ```
 
-This writes a clean copy of the session's work to
-`~/agent-sandbox-out/<session>/repo.git` and prints a review, in this order:
+This writes a clean copy of the agent's branch to
+`~/agent-sandbox-out/<session>/repo.git` and prints a review. The sections
+appear in this order:
 
-1. **Commits**: every commit the agent made.
-2. **The code diff**: what changed.
-3. **RUNS LATER**: changed files that will be *run* on your computer or by
-   your build service after you accept the work: dependency lists,
-   lockfiles, build scripts, automation files, git hooks.
-4. **The secret scan**: you want to see `secret scan: passed`.
-5. A summary.
+| Section heading | What it shows |
+|---|---|
+| `agent-sandbox export: <session>` | The branch and where it started. |
+| `Attribution` | Whether commit messages carried lines naming an AI as co-author. Export removes such lines. |
+| `Commits` | Every commit the agent made. |
+| `Code diff` | What changed, up to 200 lines per file. |
+| `RUNS LATER — read this first` | Changed files that will be **run** later: on your computer, by your build service, or by the next agent. |
+| `Secret scan` | The result of the gitleaks scan. |
+| `Summary` | One line each for history, attribution and the secret scan. |
 
-> **Warning.** Read the **RUNS LATER** section first and most carefully.
-> Planting something there is a hostile agent's best move, and it is the one
-> attack the sandbox cannot stop for you.
+**You should see, at the end:** `Clean. Read the diff, then: ./sandbox push`
 
-If `export` says uncommitted changes were left behind, either go back in
-with `./sandbox resume` and ask the agent to commit, or run
-`./sandbox export --commit`, which first saves them as one commit under your
-name. See [Troubleshooting](07-troubleshooting.md#the-export-has-none-of-the-agents-work-in-it).
+If the last line instead starts `NEEDS A HUMAN`, one of the summary lines is
+not `intact`, `clean`, `stripped` or `passed`. `push` will refuse until that
+is resolved. See [Troubleshooting](07-troubleshooting.md#export-and-push).
 
-To look again later (replace `<session>` with the session name):
+> **Warning.** Read the `RUNS LATER` section first, although it is printed
+> after the code diff. It lists dependency files, build scripts, automation
+> files and tool settings. Nothing in the sandbox ran them. They run after
+> you accept the work, outside the sandbox, and the review is the only
+> thing standing in the way. The list is made from file-name patterns and
+> cannot be complete: any source file can also run later.
+
+If export warns that uncommitted changes `are NOT in this bundle`, the agent
+left work unsaved. Either `./sandbox resume` and ask it to commit, or let
+export commit for you (**not tested** on a real machine):
+
+```bash
+./sandbox export --commit
+```
+
+To read the exported work again later:
 
 ```bash
 git --git-dir ~/agent-sandbox-out/<session>/repo.git log --stat
-git --git-dir ~/agent-sandbox-out/<session>/repo.git show
 ```
 
 Press `q` to leave the viewer.
 
-## Send the work to GitHub or GitLab
+## Send the work to your repository
 
-**Option 1** (you started with `--git-token`):
+### Way A: fetch it from your workstation
+
+**Workstation,** inside your own copy of the repository:
+
+```bash
+git fetch sandboxer@<vm-address>:agent-sandbox-out/<session>/repo.git agent/<session>
+git log -p FETCH_HEAD
+git push origin FETCH_HEAD:refs/heads/agent/<session>
+```
+
+The first line collects the branch from the VM. The second shows it, so you
+can read it once more; press `q` to leave. The third sends it to your
+repository as a branch named `agent/<session>`. Then open a pull request or
+merge request on your git service as usual.
+
+### Way B: push from the VM
 
 ```bash
 ./sandbox push
 ```
 
-This pushes a branch named `agent/<session>` from the clean copy. To also
-open a pull request:
+**You should see:** `==> pushing agent/<session> to <address> with the
+session's token`, followed by git's own report.
+
+`push` sends the branch under the same name. It never overwrites: if the
+branch has moved on in your repository, git refuses and you decide what to
+do.
+
+To have a request opened as well:
 
 ```bash
 ./sandbox pr
 ```
 
-`pr` opens the request itself if the `gh` (GitHub) or `glab` (GitLab) tool
-is installed on the VM. Otherwise it prints a link to open in your browser.
-This guide does not install either tool.
+`pr` pushes first. It then opens the request itself only if the `gh` tool
+(for `github.com`) or the `glab` tool (for every other host) is installed,
+which this guide does not do. Otherwise it prints a link for you to open in
+a browser.
 
-`push` refuses when the secret scan did not pass, when a commit names an AI
-as its author, or when the agent rewrote earlier history.
-[Troubleshooting](07-troubleshooting.md#push-refuses) covers each case.
-
-**Option 2** (no git credential on the VM). **Workstation**, inside your own
-copy of the repository:
-
-```bash
-git fetch sandbox:agent-sandbox-out/<session>/repo.git agent/<session>
-git log -p FETCH_HEAD -3
-git push origin FETCH_HEAD:refs/heads/agent/<session>
-```
-
-The first line collects the branch from the VM, the second shows its last
-three commits so you can read them again, and the third sends it to your
-repository. Then open the pull request on the website as usual.
+`push` and `pr` refuse unless the last export was clean.
 
 ## Remove a session
 
-> **Warning.** `destroy` does not ask for confirmation, and it deletes the
-> workspace. **Run `./sandbox export` first** and check that your work is in
-> it.
+> **Warning.** `destroy` asks no question and deletes the session's
+> workspace. Run `./sandbox export` first and confirm your work is in it.
 
 ```bash
 ./sandbox destroy
 ```
 
-**Removed:** the session's containers, networks, workspace and records, and
-the `--git-token` token.
+**You should see:** `==> removed session <session>`.
 
-**Kept:** the built images (so the next start is fast), the stored model
-credential, your settings, your allowlist entries, and your exports in
-`~/agent-sandbox-out/`.
+| Removed | Kept |
+|---|---|
+| The session's containers and networks | The container images, so the next start is quick |
+| Its workspace on the disk store | The stored model credential |
+| Its records | Your settings and your allowlist entries |
+| The `--git-token` token | Your exports in `~/agent-sandbox-out/` |
 
-If you created a GitHub token for option 1, delete it on GitHub when you are
-done, or let it expire.
+If you made a token for way B, delete it on your git service too.
 
 ## After the VM restarts
 
+> **Not tested** on a real machine.
+
 ```bash
-ssh sandbox                # on your workstation
 cd ~/agent-sandbox
 ./sandbox doctor
 ./sandbox resume
 ```
 
-- `doctor` should end with `This host is ready.` A locked keyring is a
-  warning, not a failure.
-- `resume` notices the locked keyring and asks `Keyring password:`. Type the
-  password you chose during install.
-
-A restart stops every session's containers, but the sessions survive: their
-workspaces are on the disk store. Exports in `~/agent-sandbox-out/` survive
-too.
-
-> **Not tested.** Resuming after a real restart is covered by the project's
-> automated tests against a stand-in for Podman, but a full cycle on a real
-> machine has not been run. See [Known limitations](09-reference.md#known-limitations).
+- A restart stops every session's containers. Sessions whose workspace is
+  on the disk store can be resumed.
+- If you use the keyring, it is locked after a restart. `resume` and `run`
+  ask `Keyring password:` and carry on once it is open.
+- If the doctor reports that the disk store is `an ordinary directory, not
+  a filesystem of its own`, the store did not open at start-up. See
+  [Troubleshooting](07-troubleshooting.md#the-disk-store).
 
 ## More than one session
 
-A session holds **one repository and one agent**, on purpose. Two
-repositories in one session would let a hostile agent, steered by something
-it read in one, write to the other.
+One session holds one repository and one agent, by design. For more, start
+more sessions.
 
-**One repository after another:** `export`, `destroy`, then `run` the next
-one. A private repository needs `--git-token` again each time.
+- **One after another:** export, destroy, then `run` the next repository.
+- **Side by side:** one `run` each, in separate terminals.
 
-**Several at once:** one `run` each, each in its own tmux window (Ctrl+B,
-then C, opens a new window). Every command other than `run` then needs to
-know which session you mean, and refuses until you say:
+With more than one session, commands other than `run` do not know which you
+mean. They stop and list the names:
+
+```
+error: there is more than one session. Set SANDBOX_SESSION to one of:
+```
+
+Put the name in front of the command:
 
 ```bash
 SANDBOX_SESSION=<session> ./sandbox export
 ```
 
-Or set it for every command in this terminal:
+Sessions side by side share the VM's memory (6.5 GB each with the standard
+settings; `run` refuses a session that does not fit), the disk store, and
+your model account.
 
-```bash
-export SANDBOX_SESSION=<session>
-./sandbox export
-unset SANDBOX_SESSION
-```
+## Have a second agent continue the first one's work
 
-Sessions side by side share the VM:
+> **Not tested** on a real machine with two agents.
 
-- **Memory.** Each default session may use about 6.6 GB. `run` refuses a
-  session that does not fit.
-- **The disk store.** All sessions share its 20 GB. Each has a share
-  (4 GB by default) that is checked every 30 seconds.
-- **The model account.** Each session counts its own requests, but they all
-  spend the same plan.
-
-## Another agent on the same repository
-
-A session's agent is fixed when it starts. To use another agent, start
-another session with `--agent`. Store that agent's credential first
-([Credentials](03-credentials.md#storing-a-model-credential)).
-
-**A fresh start:**
-
-```bash
-./sandbox run https://github.com/<you>/<project>.git --agent codex
-```
-
-**Carrying on from the first agent's work.** The first agent's work has to
-come out first. `--branch` with the first session's branch makes the second
-agent continue from the first one's last commit.
-
-*Way A, through GitHub* (needs option 1):
-
-```bash
-./sandbox export
-./sandbox push
-./sandbox destroy
-./sandbox run https://github.com/<you>/<project>.git --agent codex \
-    --branch agent/<first session> --git-token
-```
-
-*Way B, straight from the export, nothing pushed in between:*
+A session starts from the repository as it is when you run it. So the first
+agent's work must come out before a second agent can build on it. The
+`--branch` option makes a session continue an existing branch.
 
 ```bash
 ./sandbox export
@@ -430,31 +411,10 @@ agent continue from the first one's last commit.
     --branch agent/<first session>
 ```
 
-The second session in way B is named after the path, so it is called
-`asb-repo-<six characters>`. Its export holds both agents' commits. To send
-it on, use the workstation commands from option 2 above with the second
-session's name in the path and the first session's branch name.
+The export stays after `destroy`, and `run` accepts it as a repository.
+Read the first export, its `RUNS LATER` section above all, before the
+second agent builds on it. The second session's export shows only the
+second agent's commits, so before accepting the result, read the whole
+branch in the pull or merge request.
 
-To push the result of way B from the VM instead, give the first export the
-real repository's address **before** the second `run`, and add `--git-token`
-to that `run`:
-
-```bash
-git --git-dir ~/agent-sandbox-out/<first session>/repo.git \
-    remote add origin https://github.com/<you>/<project>.git
-```
-
-Read each export, the RUNS LATER section above all, **before** the next
-agent builds on it. Each export shows only the commits of its own session,
-so before you accept the work, read the whole branch against your main
-branch in the pull request.
-
-The second agent sees the code, not the first agent's conversation. To pass
-on what was tried, ask the first agent to write a short `HANDOFF.md` file
-and commit it, tell the second agent to read it, and remove the file before
-you accept the work.
-
-> **Not tested.** Way B is covered by the project's automated tests. A whole
-> run with two agents on a real machine has not been done.
-
-Next: [Maintenance](06-maintenance.md).
+Next: [Credentials](03-credentials.md).

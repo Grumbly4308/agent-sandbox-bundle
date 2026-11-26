@@ -1,38 +1,38 @@
-# Network access: which sites the agent can reach
+# Network access
 
-The agent's container has no direct connection to the internet. Everything
-it sends out goes through a **proxy**: a gatekeeper program in a separate
-container that checks each request against a list of approved sites, the
-**allowlist**. Anything not on the list is refused.
+The agent's container has no connection of its own to the internet.
+Everything it sends out passes through a **proxy**: a gatekeeper program in
+a separate container. The proxy compares each request with a list of
+approved sites, the **allowlist**, and refuses the rest.
 
-Commands on this page are typed on the **VM as `sandboxer`**, inside
-`~/agent-sandbox`. They are the same on Debian 13, Ubuntu 26.04 and Fedora.
+Commands are typed on the **VM, as `sandboxer`, inside `~/agent-sandbox`**.
+They are the same on Debian 13 and Ubuntu 26.04. The proxy's rules, and
+adding and removing a site without a restart, were run on the project's
+Debian 13 test machine.
 
-## What the proxy allows
+## What the agent can reach to begin with
 
-- Only secure (HTTPS) connections, on port 443.
-- Only to sites on the allowlist, named by host name. A bare IP address is
-  refused.
-- The agent may **not** reach the model vendor's sites at all. Model
-  requests go through the credential sidecar instead
-  ([Credentials](03-credentials.md#how-the-agent-uses-the-model-without-holding-your-login)).
-- Everything else is refused.
+Three sites, listed in the file `policy/allowlist.base.txt`:
 
-The proxy sees **which site** the agent asked for. It does not see or record
-what was sent.
-
-## What is allowed by default
-
-Three sites, listed in `policy/allowlist.base.txt`:
-
-| Site | Why |
+| Site | Why it is there |
 |---|---|
-| `registry.npmjs.org` | Installing JavaScript packages with `npm install` |
-| `pypi.org` | Installing Python packages with `pip install`: the index |
-| `files.pythonhosted.org` | Installing Python packages with `pip install`: the files |
+| `registry.npmjs.org` | Installing JavaScript packages |
+| `pypi.org` | Installing Python packages: the index |
+| `files.pythonhosted.org` | Installing Python packages: the files |
 
-`github.com` is **not** on the list. Your repository arrives as a file, so
-the agent does not need it.
+Nothing else. In particular `github.com` is left out on purpose.
+
+The rules the proxy applies:
+
+- Secure connections (HTTPS, port 443) to a listed site are allowed.
+- A site must be named. A request to a bare number address is refused.
+- Ordinary unencrypted web traffic (port 80) is closed.
+- The model provider's own sites are closed to the agent. Only the
+  credential helper may reach them
+  ([Credentials](03-credentials.md#how-the-agent-uses-the-model-without-your-login)).
+
+The proxy sees which site was asked for. Inside a secure connection it
+cannot see the address of the page or what was sent.
 
 ## See what was refused
 
@@ -40,43 +40,59 @@ the agent does not need it.
 ./sandbox logs proxy
 ```
 
-This prints one line per request. A line containing `TCP_DENIED/403` is the
-proxy refusing a site, and the line names the site the agent wanted. That is
-usually all you need to decide whether to allow it.
+This prints the proxy's whole record for the session: one line per request,
+allowed or refused, with the name of the site. Refused requests carry a
+status of `403`. The site name on such a line is what you would add, if you
+decide the agent should have it.
 
-## Allow one more site
+## Allow another site
 
 ```bash
 ./sandbox allow <host> --reason "<why the agent needs it>"
 ```
 
-For example, with a made-up site:
+For example, for the made-up site `docs.example.com`:
 
 ```bash
 ./sandbox allow docs.example.com --reason "API documentation the tests quote"
 ```
 
-- It takes effect at once, for running sessions and all later ones. Nothing
-  restarts.
-- The reason is required and is stored beside the entry.
-- Your entries are kept in `~/.config/agent-sandbox/allowlist.local`, not in
-  this repository.
+**You should see:** `==> allowed docs.example.com`, and for each running
+session `==> session <session>: the proxy has re-read its lists`.
 
-Variations:
+- A reason is required.
+- It applies at once to every running session and to all later ones.
+  Nothing restarts.
+- Write the name in lower case, without `https://` and without a path.
+- A name with a dot in front, such as `.example.com`, means that site and
+  everything beneath it.
+- Your entries are kept in `~/.config/agent-sandbox/allowlist.local`. All
+  sessions share them.
 
-| Command | What it does |
+> **Warning.** The proxy checks **where** the agent connects, not **what**
+> it sends. A site that accepts uploads is a way for your code to leave: an
+> agent that has been led astray can send it there under someone else's
+> account. When you allow such a site the sandbox says so:
+> `warning: <host> accepts uploads.` Allow as little as you can.
+> `registry.npmjs.org` is such a site and is on the list only because
+> installing JavaScript packages cannot work without it.
+
+### Other forms
+
+| Command | Effect |
 |---|---|
-| `./sandbox allow <host> --reason "<why>" --until <YYYY-MM-DD>` | The entry stops being used after that date. |
-| `./sandbox allow <host>:<port> --reason "<why>"` | Allows a port other than 443. |
-| `./sandbox allow --preset github-downloads --reason "<why>"` | Adds three GitHub sites that only serve downloads: `codeload.github.com`, `objects.githubusercontent.com` and `raw.githubusercontent.com`. It does not make `git clone` from GitHub work inside the session. |
-| `./sandbox allow --url <url> --reason "<why>"` | For an `https://` address, only the host name is enforced; the command says so when you run it. |
+| `./sandbox allow <host> --reason "<why>" --until <YYYY-MM-DD>` | The entry counts up to and including that day. |
+| `./sandbox allow <host>:<port> --reason "<why>"` | Opens one other port on one exact site. |
+| `./sandbox allow --preset github-downloads --reason "<why>"` | Adds three GitHub sites that serve downloads: `codeload.github.com`, `objects.githubusercontent.com`, `raw.githubusercontent.com`. Copying a repository from `github.com`, and download links that start on `github.com` itself, still do not work. |
+| `./sandbox allow --url <url> --reason "<why>"` | For an `https://` address this allows the **whole site**, because the proxy cannot see pages inside a secure connection. The sandbox tells you so. For an `http://` address it opens only addresses that start with the one you gave. |
 
-> **Warning.** The proxy checks **who** the agent talks to, not **what** it
-> says. Any site that accepts uploads is a way for your code to leave: a
-> hostile agent could send it there under somebody else's account. `allow`
-> warns you when you add such a site. Add as few sites as you can, and
-> prefer `--until` for temporary needs. `registry.npmjs.org` is such a site;
-> it is on the default list because `npm install` cannot work without it.
+Two things to know about `--until`:
+
+- An expired entry is dropped the next time the lists are written: at the
+  next `run`, `allow` or `deny`. A session that is already running keeps it
+  until then.
+- Running `allow` again for a site that is already listed does not change
+  its end date. Remove the entry with `deny` first, then add it again.
 
 ## Remove a site you added
 
@@ -84,27 +100,33 @@ Variations:
 ./sandbox deny <host>
 ```
 
-This removes an entry you added with `allow`. It applies at once.
+Give the value exactly as you allowed it. For a preset, give the preset's
+name.
 
-## Sites that cannot be added
+**You should see:** `==> removed <host>`.
 
-`policy/never-allow.txt` lists sites that `allow` always refuses: shared
-file storage, tunnelling services, paste sites and similar. On those, a host
-name says nothing about who is on the other end. The model vendor's sites
-cannot be added to the agent's list either.
+Only your own entries can be removed this way.
+
+## Sites that are always refused
+
+`allow` refuses some sites whatever the reason, and says why:
+
+- **The model providers' sites** (`api.anthropic.com`, `chatgpt.com`,
+  `api.openai.com`). They are for the credential helper only.
+- **Sites on `policy/never-allow.txt`:** shared file storage, tunnelling
+  services, paste sites and request catchers. On these, a site name says
+  nothing about who is at the other end.
+- **A name wide enough to include one of those**, such as `.openai.com`.
 
 ## Things that look like faults but are intended
 
-- **`Could not resolve host`** inside the session. The agent has no name
-  lookup of its own; only the proxy looks names up. Programs that use the
-  proxy settings are unaffected. A program that ignores them cannot reach
-  the network at all.
-- **`git push` fails inside the session.** There is no git credential
-  inside. Use `./sandbox export` and `./sandbox push`.
-- **A database started with `--service` cannot reach the internet.** Only
-  the agent, the sidecar and the git relay may use the proxy.
+| What you see inside a session | Why |
+|---|---|
+| A program cannot look up a site's name | The agent's container has no name lookup. Only the proxy looks names up, after the name has matched the list. A program that does not use the proxy settings cannot reach the network at all. |
+| `git push` fails | There is no git login inside. Use `./sandbox export` and then push; see [Everyday use](02-everyday-use.md#send-the-work-to-your-repository). |
+| A database started with `--service` cannot reach the internet | The proxy answers only the agent, the credential helper and the git relay. |
 
-The design behind these rules is in the
+The reasoning behind these rules is in the
 [Threat model](00-threat-model.md).
 
 Next: [Agents, toolchains and services](05-agents-and-toolchains.md).

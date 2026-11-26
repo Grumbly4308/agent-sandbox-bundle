@@ -2,22 +2,33 @@
 
 ## Unreleased
 
-- **Docs: rewritten for beginners, for a freshly installed VM on Debian 13,
-  Ubuntu 26.04 LTS or Fedora.** The README and the user guides were replaced by
-  [Install](docs/01-install.md), [Everyday use](docs/02-everyday-use.md),
+- **Docs: written again from the code and the records, for a freshly
+  installed VM on Debian 13 or Ubuntu 26.04 LTS.** The README, the guides
+  ([Install](docs/01-install.md), [Everyday use](docs/02-everyday-use.md),
   [Credentials](docs/03-credentials.md),
   [Network access](docs/04-network-access.md),
   [Agents, toolchains and services](docs/05-agents-and-toolchains.md),
   [Maintenance](docs/06-maintenance.md),
-  [Troubleshooting](docs/07-troubleshooting.md) and
-  [Reference](docs/09-reference.md). The threat model, the verification
-  record, this changelog and the archive are kept as they were. Entries
-  below that name "the quickstart", "02 — Egress", "04 — Monitoring",
-  "06 — Services" or "09 — Sessions" mean the pages of that time; their
-  links now lead to the page that covers the subject. The package
-  lists were extended so that an unmodified system gets everything the
-  sandbox calls; the Ubuntu, Fedora and macOS steps are still unrun by the
-  authors. The download address is now
+  [Troubleshooting](docs/07-troubleshooting.md),
+  [Reference](docs/09-reference.md)), each agent's `auth.md`,
+  `services/README.md` and the two `extras/` READMEs were rewritten for
+  readers new to the command line. Nothing was carried over from the
+  earlier guides: every command, prompt and message was taken from the
+  programs, and every claim of testing from the archive of the real run.
+  The threat model, the verification record, this changelog, the archive
+  and each agent's `compat.md` are kept as records. Entries below that name
+  "the quickstart", "02 — Egress", "04 — Monitoring", "06 — Services" or
+  "09 — Sessions" mean the pages of that time; their links now lead to the
+  page that covers the subject. What changed in substance: the guide says
+  plainly that nobody has followed the install procedure on a fresh system
+  and that Ubuntu is unrun; it asks for 12 GB of memory, or 8 GB with the
+  smaller settings the real run used, because a default session needs
+  6.5 GB free; resource-limit delegation and the other host fixes are done
+  only when `doctor` asks for them; gitleaks is installed for the one
+  account, as in the real run; the Fedora and macOS instructions are gone,
+  since no record supports them; a dedicated model account is described as
+  advice, which is what it is; and every feature added since 2026-10-10 is
+  marked as unrun on a real machine. The download address is
   `https://gitlab.nightadapt.org/vbox_code/agent-sandbox-bundle`.
 - **`upgrade` moves the CLI pins.** It rebuilt the images from the version
   and hashes pinned in each `agents/<agent>/install.sh`, so a newer Claude
@@ -40,7 +51,7 @@
 - **`resume` says that the request budget starts over.** The sidecar counts
   requests in memory, so starting it again (after a time limit, a reboot, or
   the agent ending its container) resets the count to zero. That was so but
-  unsaid; `resume` now says it, and [the sessions guide](docs/02-everyday-use.md#get-back-into-a-session-resume) and the threat
+  unsaid; `resume` now says it, and [the sessions guide](docs/02-everyday-use.md#get-back-into-a-session) and the threat
   model (B24) state the contract: a cap per start of the sidecar, with the
   account's spend limit as the cap that always holds.
 - **Tests.** The launcher tests now run from outside the checkout, so a git

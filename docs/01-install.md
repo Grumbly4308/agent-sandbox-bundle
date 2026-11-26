@@ -1,116 +1,102 @@
-# Install: from a new VM to a ready sandbox
+# Install agent-sandbox on a virtual machine
 
-This page takes you from a newly created virtual machine (VM) to a machine
-that is ready to run an AI coding agent safely. Every command is written out.
-Copy one block at a time, in order, and check the result before moving on.
+This page prepares a new virtual machine (VM) to run agent-sandbox. Follow
+it from top to bottom, one block at a time. After each block, compare what
+you see with the "You should see" line before going on.
 
-Allow about 45 minutes the first time. Most of it is waiting for downloads.
+It covers two operating systems, each freshly installed with nothing added:
 
-> **What has been tested.** The steps for **Debian 13** were run by the
-> project on a real machine in October 2026. The steps for **Ubuntu 26.04
-> LTS** and **Fedora** use those systems' own packages for the same pieces
-> but have **not been run** by the project. The package lists were extended
-> afterwards for a freshly installed, unmodified system, and those additions
-> have not been run on any system. On every system, the `./sandbox doctor` command in
-> [step 12](#12-run-the-doctor) checks everything the sandbox depends on and
-> tells you what to fix. See [Known limitations](09-reference.md#known-limitations).
+- **Debian 13 "trixie"**
+- **Ubuntu 26.04 LTS**
 
-## How to read this page
+Where the commands differ, the block is labelled with the system it is for.
+Run only the block for your system.
 
-You will type commands in **three places**. Every block says which one.
+## How far this page has been tested
 
-| Label | Where it is | Who you are there |
+Be clear about this before you start.
+
+| | Debian 13 | Ubuntu 26.04 LTS |
 |---|---|---|
-| **Workstation** | Your own laptop or desktop | Yourself |
-| **VM, admin** | The new VM, logged in as the user it came with (often `debian`, `ubuntu`, `fedora` or `root`) | An administrator, who can use `sudo` |
-| **VM, sandboxer** | The new VM, logged in as `sandboxer`, an account you create in step 4 | An ordinary user who **cannot** use `sudo` |
+| The sandbox's protections, checked on a real machine | Yes, in October 2026, with Podman 5.4.2 | No |
+| This install procedure, run start to finish on a fresh system | No | No |
 
-A few words used on this page:
+The project's records show its protections holding on one Debian 13 machine.
+That machine was not freshly installed, and no log shows the setup commands
+being typed, so nobody has yet followed this page from an empty system to the
+end. The commands come from the project's own test plan, from what its
+programs check for, and from the fixes they print.
 
-- **Terminal**: the window where you type commands.
-- **SSH**: the standard way to open a terminal on another machine.
-- **`sudo`**: put in front of a command to run it with administrator rights.
-- **Container**: a walled-off group of programs. **Podman** is the software
-  that runs containers.
-- **Placeholder**: text in angle brackets, such as `<vm-address>`. Replace
-  it, brackets included, with your own value.
+The safety net is step 9. The `./sandbox doctor` command tests the machine
+itself and prints the fix for anything that is wrong.
 
-When a step has separate blocks for Debian, Ubuntu and Fedora, run **only the block
-for your system**.
+## Words used on this page
 
-## Contents
+| Word | Meaning |
+|---|---|
+| **Terminal** | The window where you type commands. |
+| **SSH** | The usual way to open a terminal on another machine. |
+| **Workstation** | Your own laptop or desktop. |
+| **Admin** | The VM's first user, who may run commands with `sudo`. |
+| **`sudo`** | Put before a command to run it with administrator rights. |
+| **Container** | A walled-off group of programs. **Podman** is the software that runs containers. |
+| **Session** | One AI agent working on one copy of one repository. |
+| **`<like-this>`** | A placeholder. Replace it, angle brackets included, with your own value. |
 
-1. [What you need](#1-what-you-need)
+Every block says where to type it:
+
+- **Workstation**
+- **VM, as admin**
+- **VM, as sandboxer** — the account you create in step 4
+
+## Steps
+
+1. [Decide the size of the VM](#1-decide-the-size-of-the-vm)
 2. [Create the VM and log in](#2-create-the-vm-and-log-in)
 3. [Install the packages](#3-install-the-packages)
-4. [Create the sandbox account](#4-create-the-sandbox-account)
-5. [Let that account set resource limits](#5-let-that-account-set-resource-limits)
-6. [Create the disk store](#6-create-the-disk-store)
-7. [Install gitleaks](#7-install-gitleaks)
-8. [Ubuntu only: switch off the crash reporter](#8-ubuntu-only-switch-off-the-crash-reporter)
-9. [Restart, then log in as sandboxer](#9-restart-then-log-in-as-sandboxer)
-10. [Check the account](#10-check-the-account)
-11. [Download agent-sandbox](#11-download-agent-sandbox)
-12. [Run the doctor](#12-run-the-doctor)
-13. [Create a keyring](#13-create-a-keyring)
-14. [Store the model credential](#14-store-the-model-credential)
+4. [Create the account that runs the sandbox](#4-create-the-account-that-runs-the-sandbox)
+5. [Create the disk store](#5-create-the-disk-store)
+6. [Restart, then log in as sandboxer](#6-restart-then-log-in-as-sandboxer)
+7. [Install the secret scanner](#7-install-the-secret-scanner)
+8. [Download agent-sandbox](#8-download-agent-sandbox)
+9. [Check the machine with the doctor](#9-check-the-machine-with-the-doctor)
+10. [Optional: create a keyring](#10-optional-create-a-keyring)
+11. [Optional: store the model credential](#11-optional-store-the-model-credential)
 
 ---
 
-## 1. What you need
+## 1. Decide the size of the VM
 
-**A new VM** that you can delete afterwards, running one of:
-
-| System | Version | Status |
+| Resource | Amount | Why |
 |---|---|---|
-| Debian | **13 "trixie"** | Tested by the project. |
-| Ubuntu | **26.04 LTS** | Not tested by the project. |
-| Fedora | **41 or newer** (Server or Cloud) | Not tested by the project. |
+| Memory | **12 GB** for one session with the standard settings | One session may use up to 6.5 GB, and that much must be *free* when it starts. On the project's 8 GB test machine only 6.3 GB was free, so the test ran with smaller settings. |
+| Memory, smaller option | **8 GB**, with the smaller settings at the end of step 9 | That is what the project's test used: 3.5 GB per session. |
+| Processor cores | **2 or more** | The agent is given 2 by default. |
+| Disk | **50 GB** | 20 GB becomes the store for the agents' work. The rest holds the system and the container images. This figure is the one in the project's own VM examples; the images' exact size is not recorded. |
 
-This guide assumes a **freshly installed, unmodified system**: nothing
-added or changed after installation, apart from an SSH server you can log
-in to. Every other program the sandbox needs is installed in steps 3 and 7.
-A Mac can also run the sandbox; see [macOS](#macos-not-tested) at the end.
+For two sessions at the same time, add another 6.5 GB of memory.
 
-Older releases are too old: the sandbox needs Podman 4.4 or newer, and
-Debian 12 and Ubuntu 22.04 ship older versions.
+You also need:
 
-**VM size:** 4 CPU cores, 8 GB of memory, 50 GB of disk.
-
-- 20 GB of the disk becomes the place where the agent's work is kept.
-- With the default settings one session can use about 6.6 GB of memory, so
-  8 GB fits one session at a time. Choose 16 GB to run two at once.
-
-Any VM provider works: a cloud provider, or VM software on your own
-computer. When you create the VM, give it **your SSH public key** so you can
-log in with a key instead of a password. Most providers ask for one.
-
-**On your workstation:**
-
-- An SSH client. The `ssh` command is built in on Linux, macOS and Windows 10
-  or newer.
-- An SSH key. If you have none, create one with `ssh-keygen -t ed25519` and
-  press Enter at every question. The public half is the file
-  `~/.ssh/id_ed25519.pub`. That is the part you give to the VM provider.
-  Never share the other file, `id_ed25519`.
-- A web browser.
-- `git`, only if you choose to keep every git credential off the VM
-  ([option 2](02-everyday-use.md#option-2-no-git-credential-on-the-vm-at-all)).
-
-**Accounts:**
-
-- A **dedicated** Claude Pro or Max account, or a dedicated ChatGPT account
-  that includes Codex. Use it only for the sandbox, not for everyday work.
-  Switch **extra usage (overage billing) off** on it. Then the most an agent
-  can spend is the plan you already paid for. An API key from a dedicated
-  workspace with a spending limit also works; see
-  [Credentials](03-credentials.md).
-- A repository on GitHub or GitLab for the agent to work on.
+- **On your workstation:** an SSH program (`ssh` is built into Linux, macOS
+  and current Windows) and a web browser.
+- **An SSH key on your workstation.** If you have none, run
+  `ssh-keygen -t ed25519` there and press Enter at each question. It creates
+  two files. `id_ed25519.pub` is the public half, which you may hand out.
+  `id_ed25519` is the private half. Never share it.
+- **Internet access from the VM.** The setup downloads packages, container
+  images and the agent programs.
+- **An account with an AI model provider.** See step 11.
+- **A git repository** for the agent to work on, for example on GitHub or
+  GitLab.
 
 ## 2. Create the VM and log in
 
-Create the VM with your provider, using the system and size above and your
-SSH key. Write down its **IP address**.
+1. Create the VM with your provider or VM software. Choose Debian 13 or
+   Ubuntu 26.04 LTS and the size from step 1. When asked for an SSH key,
+   give the **public** half.
+2. Note the VM's IP address and the name of its first user. Your provider
+   shows both. The user is often `debian`, `ubuntu` or `root`.
 
 **Workstation:**
 
@@ -118,224 +104,190 @@ SSH key. Write down its **IP address**.
 ssh <admin-user>@<vm-address>
 ```
 
-`<admin-user>` is the user the VM image came with. It is usually `debian` on
-Debian, `ubuntu` on Ubuntu and `fedora` on Fedora, and sometimes `root`. If
-you installed the system yourself, it is the user you created then. Your provider's page for
-the VM says which. `<vm-address>` is the IP address.
+The first time, `ssh` asks whether to continue connecting. Type `yes` and
+press Enter.
 
-The first time, `ssh` asks whether you want to continue connecting. Type
-`yes` and press Enter.
+**You should see:** a prompt that shows the VM's name, not your
+workstation's.
 
-**Success looks like:** the prompt changes to show the VM's name instead of
-your own computer's.
+> **Warning.** Do not add `-A` to the `ssh` command. That option lends your
+> workstation's SSH key to the VM. Nothing in this guide needs it.
 
-> **Warning.** Never connect with `ssh -A` (agent forwarding) to this VM. It
-> would put your workstation's SSH key within reach of the VM.
-
-If your image only gave you `root`, steps 3 to 8 work the same, with one
-difference: leave out the word `sudo` at the start of each command.
-
-**If a command answers `sudo: command not found`.** A Debian system
-installed by hand with a password for `root` has no `sudo`. Log in as `root`
-instead (or type `su -` and give the root password) and run the commands of
-steps 3 to 8 without the word `sudo`.
+**If your first user is `root`,** or a command later answers
+`sudo: command not found`: you are on a system without `sudo`. Log in as
+`root` and type every "as admin" command **without** the word `sudo`.
 
 ## 3. Install the packages
 
-This brings the system up to date and installs what the sandbox needs.
+### Debian 13
 
-**VM, admin — Debian 13:**
+**VM, as admin:**
 
 ```bash
 sudo apt update
 sudo apt full-upgrade -y
-sudo apt install -y podman netavark aardvark-dns uidmap slirp4netns passt catatonit \
-  dbus-user-session libpam-systemd adduser iproute2 procps nano \
-  git jq openssl curl ca-certificates tmux \
+sudo apt install -y podman netavark uidmap slirp4netns passt catatonit \
+  dbus-user-session adduser procps iproute2 \
+  git jq curl ca-certificates openssl \
   libsecret-tools gnome-keyring python3-gi
 ```
 
-**VM, admin — Ubuntu 26.04 LTS** (not tested by the project):
+### Ubuntu 26.04 LTS
+
+Podman lives in the part of Ubuntu's software catalogue called `universe`.
+Check first that your system can see it.
+
+**VM, as admin:**
 
 ```bash
 sudo apt update
-sudo apt install -y software-properties-common
-sudo add-apt-repository -y universe
-sudo apt update
+apt-cache policy podman
+```
+
+Look at the line that starts with `Candidate:`.
+
+- It shows a version number: go on to the next block.
+- It shows `(none)`: switch `universe` on, then check again.
+
+  ```bash
+  sudo apt install -y software-properties-common
+  sudo add-apt-repository -y universe
+  sudo apt update
+  apt-cache policy podman
+  ```
+
+Then install:
+
+```bash
 sudo apt full-upgrade -y
-sudo apt install -y podman netavark aardvark-dns uidmap slirp4netns passt catatonit \
-  dbus-user-session libpam-systemd adduser iproute2 procps nano \
-  git jq openssl curl ca-certificates tmux \
+sudo apt install -y podman netavark uidmap slirp4netns passt catatonit \
+  dbus-user-session adduser procps iproute2 \
+  git jq curl ca-certificates openssl \
   libsecret-tools gnome-keyring python3-gi
 ```
 
-The first three Ubuntu lines turn on `universe`, the part of Ubuntu's
-software catalogue where Podman lives. `software-properties-common` provides
-the `add-apt-repository` command, which a minimal system may lack. If
-`universe` is already on, the lines change nothing.
+### Both systems
 
-If a full-screen notice about outdated libraries or a pending kernel upgrade
-appears, press Enter to accept it. Step 9 restarts the VM anyway.
+The first line fetches the list of available software. `full-upgrade`
+brings the system up to date. The last command installs what the sandbox
+uses.
 
-**VM, admin — Fedora 41 or newer** (not tested by the project):
+**You should see:** the last command finishes without a line that starts
+with `E:`. Such a line is an error. Read it before going on.
 
-```bash
-sudo dnf upgrade -y
-sudo dnf install -y podman git jq openssl curl ca-certificates tmux \
-  tar gzip iproute procps-ng nano e2fsprogs util-linux \
-  libsecret gnome-keyring python3-gobject policycoreutils-python-utils
-```
+If a full-screen notice about restarting services or a new kernel appears,
+press Enter to accept it. Step 6 restarts the VM.
 
-On Fedora, `dnf` does the job of `apt`. Fedora's `podman` package brings the
-networking pieces with it, so the list is shorter. An error line there
-starts with `Error:`.
+### What each package is for
 
-**Success looks like:** the last command ends without a line starting with
-`E:`. A line starting with `E:` is an error; read it before going on.
-
-What each package is for:
-
-| Package | Why it is needed |
+| Package | Why the sandbox needs it |
 |---|---|
-| `podman` | Runs the containers as an ordinary user, with no background service running as administrator. |
-| `netavark`, `aardvark-dns` | Podman's networking. The sandbox needs it to build a network with no way out. |
-| `uidmap`, `slirp4netns`, `passt`, `catatonit` | Let Podman run as an ordinary user and give its containers networking. (Fedora's `podman` brings them along.) |
-| `dbus-user-session`, `libpam-systemd` | Give an SSH login the session services that Podman's limits and the keyring need. (Built in on Fedora.) |
-| `adduser` | The command step 4 uses to create the account. |
-| `iproute2` (Fedora: `iproute`) | Lets the launcher see which network ranges the VM already uses, so a session's private network does not collide with one. |
-| `procps` (Fedora: `procps-ng`), `nano` | The `free` command and a simple text editor, both used in these guides. |
-| `tar`, `gzip`, `e2fsprogs`, `util-linux` (Fedora) | Unpacking the download in step 7 and creating the disk store in step 6. Debian and Ubuntu always have them. |
-| `git`, `jq`, `openssl`, `curl`, `ca-certificates` | Used by the launcher and by the download in step 7. |
-| `tmux` | Keeps the agent running if your SSH connection drops. |
-| `libsecret-tools`, `gnome-keyring`, `python3-gi` (Fedora: `libsecret`, `gnome-keyring`, `python3-gobject`) | The keyring that holds the model credential between sessions (step 13). |
-| `policycoreutils-python-utils` (Fedora only) | Provides `semanage`, used in step 6 to label the disk store for SELinux, Fedora's extra security layer. |
+| `podman` | Runs the containers. Version 4.4 or newer is required; the doctor checks. |
+| `netavark` | The networking Podman must use. The doctor refuses any other. |
+| `uidmap`, `slirp4netns`, `passt`, `catatonit` | Let Podman run as an ordinary user with working networking, and provide the small starter program the sandbox puts in one of its containers. |
+| `dbus-user-session` | Lets Podman ask the system to enforce memory and processor limits, and lets the keyring work over SSH. |
+| `adduser` | Provides the command that creates the account in step 4. |
+| `procps`, `iproute2` | Small system tools the launcher calls (`ps`, `ip`). |
+| `git` | Copies your repository in and brings the agent's work out. Required. |
+| `jq`, `curl`, `openssl` | Needed for a Codex subscription login and for updating the agent programs. `curl` also downloads the secret scanner in step 7. |
+| `ca-certificates` | Lets `curl` and `git` verify secure connections. |
+| `libsecret-tools`, `gnome-keyring`, `python3-gi` | The keyring that can hold the model credential between sessions (step 10). Only needed if you want that. |
 
-## 4. Create the sandbox account
+Node.js is **not** needed on the VM. It is inside the container images.
 
-If a software bug ever let an agent out of its container, it would land in
-the account that started the container. So the sandbox runs from an account
-that **cannot become administrator**: no `sudo`, no password. The `./sandbox`
-program refuses to run as `root`, and there is no way to override that.
+## 4. Create the account that runs the sandbox
 
-**VM, admin — Debian 13 and Ubuntu 26.04:**
+If a software fault ever let an agent out of its container, it would land in
+the account that started it. So the sandbox runs from an account of its own
+that cannot become administrator. The sandbox refuses outright to run as
+`root`. For an account that can use `sudo`, the doctor prints a warning.
+
+**VM, as admin (Debian 13 and Ubuntu 26.04):**
 
 ```bash
 sudo adduser --disabled-password --gecos "" sandboxer
 ```
 
-**VM, admin — Fedora** (not tested by the project):
-
-```bash
-sudo useradd --create-home sandboxer
-```
-
-Either one creates a user named `sandboxer` with no password.
-
-The rest of this step is the same on **Debian 13, Ubuntu 26.04 and Fedora**.
+This creates a user named `sandboxer` with no password and no `sudo`
+rights.
 
 ```bash
 sudo loginctl enable-linger sandboxer
 ```
 
-This lets the account's containers keep running when you are not logged in.
+This lets the account's containers keep running after you log out.
 
 ```bash
 sudo install -d -m 700 -o sandboxer -g sandboxer /home/sandboxer/.ssh
 sudo install -m 600 -o sandboxer -g sandboxer ~/.ssh/authorized_keys /home/sandboxer/.ssh/authorized_keys
 ```
 
-These two lines let you log in as `sandboxer` with the same SSH key you just
-used. If the second line says `No such file or directory`, you are logged in
-as `root` and the key is elsewhere. Use `/root/.ssh/authorized_keys` in place
-of `~/.ssh/authorized_keys`.
+These two lines let you log in as `sandboxer` with the SSH key you already
+use. If the second line answers `No such file or directory` and you are
+logged in as `root`, use `/root/.ssh/authorized_keys` in place of
+`~/.ssh/authorized_keys`.
 
-**VM, admin — Fedora only.** Give those files the security label SSH
-expects:
-
-```bash
-sudo restorecon -R /home/sandboxer/.ssh
-```
-
-**Check** that the account received a range of spare user numbers, which
-Podman needs:
+**Check:**
 
 ```bash
 grep sandboxer /etc/subuid /etc/subgid
 ```
 
-**Success looks like:** exactly **one line from each file**, each starting
-with the file name and `sandboxer` followed by two numbers. Go on to step 5.
+**You should see:** one line from each file, each naming `sandboxer` with
+two numbers after it. These are spare user numbers that Podman hands to
+containers. If nothing is printed, carry on; the doctor in step 9 gives the
+fix.
 
-**Only if nothing is printed**, add a range. First look at the ranges already
-taken. Each line reads `user:start:count`.
+## 5. Create the disk store
 
-```bash
-cat /etc/subuid /etc/subgid
-```
+The **disk store** is a storage area of fixed size, used only for the
+agents' work. If an agent fills it, the agent is told the disk is full and
+the VM's own disk is unaffected. Without a store, each session's work is
+held in memory instead, which needs about 4 GB more memory per session and
+is lost when the VM restarts.
 
-If no existing line covers the numbers 300000 to 365535, run:
+Do this step **before** step 8. The sandbox notices the store only the
+first time it runs.
 
-```bash
-sudo usermod --add-subuids 300000-365535 --add-subgids 300000-365535 sandboxer
-```
-
-> **Warning.** Do not add a range when one is already there. Two overlapping
-> lines for the same account make every Podman command fail. The fix is in
-> [Troubleshooting](07-troubleshooting.md#podman-fails-with-newuidmap-write-to-uid_map-failed).
-
-## 5. Let that account set resource limits
-
-Each session has limits on memory, CPU and the number of programs it may
-run. The system has to allow ordinary users to set those limits. Recent
-systems allow most of them already; this makes sure all are allowed. It is
-harmless if they already are.
-
-**VM, admin — Debian 13, Ubuntu 26.04 and Fedora:**
-
-```bash
-sudo mkdir -p /etc/systemd/system/user@.service.d
-printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf
-sudo systemctl daemon-reload
-```
-
-**Success looks like:** the second command prints the two lines it wrote,
-`[Service]` and `Delegate=cpu cpuset io memory pids`, and nothing else.
-
-## 6. Create the disk store
-
-Sessions keep their work on a **disk store**: a fixed-size storage area made
-only for this. If an agent fills it, the agent gets "no space left on
-device" and the VM's own disk is not affected. The commands below make a
-20 GB store. That is the most all sessions together can put on disk.
-
-**VM, admin — Debian 13, Ubuntu 26.04 and Fedora.** Run these one at a time:
+**VM, as admin (Debian 13 and Ubuntu 26.04).** Run these one at a time:
 
 ```bash
 sudo fallocate -l 20G /var/lib/agent-sandbox-store.img
+```
+
+Creates a 20 GB file.
+
+```bash
 sudo mkfs.ext4 -q -m 0 /var/lib/agent-sandbox-store.img
+```
+
+Puts an empty filesystem inside that file.
+
+```bash
 sudo mkdir -p /var/lib/agent-sandbox-store
+```
+
+Creates the folder where it will appear.
+
+```bash
 echo '/var/lib/agent-sandbox-store.img /var/lib/agent-sandbox-store ext4 loop,nosuid,nodev,nofail 0 0' | sudo tee -a /etc/fstab
-sudo systemctl daemon-reload
+```
+
+Tells the system to open the store at every start, by adding one line to
+the file `/etc/fstab`.
+
+> **Warning.** Run that line **once only**. Run twice, it adds the line
+> twice. Check with `grep -c agent-sandbox-store /etc/fstab`, which must
+> print `1`. If it prints `2`, stop and ask someone experienced to remove
+> the duplicate line; a damaged `/etc/fstab` can stop a machine from
+> starting.
+
+```bash
 sudo mount /var/lib/agent-sandbox-store
 sudo chown sandboxer: /var/lib/agent-sandbox-store
 ```
 
-In order, they: create a 20 GB file, put a filesystem in it, create the
-folder where it will appear, tell the system to open it at every start (the
-`/etc/fstab` line), open it now, and hand it to `sandboxer`.
-
-> **Warning.** Run the line containing `/etc/fstab` **once only**. Running
-> it twice adds the line twice. If that happens, open the file with
-> `sudo nano /etc/fstab`, delete one of the two identical lines, and save.
-> Do not change any other line in that file.
-
-**VM, admin — Fedora only.** Label the store so containers may write to it.
-SELinux otherwise refuses, because `/var/lib` is not meant for containers:
-
-```bash
-sudo semanage fcontext -a -t container_file_t '/var/lib/agent-sandbox-store(/.*)?'
-sudo restorecon -R /var/lib/agent-sandbox-store
-```
+Opens the store now and hands it to `sandboxer`.
 
 **Check:**
 
@@ -343,135 +295,42 @@ sudo restorecon -R /var/lib/agent-sandbox-store
 df -h /var/lib/agent-sandbox-store
 ```
 
-**Success looks like:** one line under the header, with a `Size` of about
-`20G` and a `Filesystem` that starts with `/dev/loop`.
+**You should see:** one line under the heading, with a size of about `20G`
+and a first column that starts with `/dev/loop`.
 
-**Something is wrong if:** the `Filesystem` is the VM's main disk (for
-example `/dev/sda1` or `/dev/vda1`). Then the `mount` line did not work. Read
-the error it printed.
+**Something is wrong if** the first column names the VM's main disk, such as
+`/dev/sda1` or `/dev/vda1`. Then the `mount` line failed. Read the error it
+printed.
 
-The sandbox finds a store at this exact path by itself. There is nothing to
-configure.
+## 6. Restart, then log in as sandboxer
 
-## 7. Install gitleaks
+The update in step 3 may have installed a new system core (kernel), which
+takes effect at a restart. A restart also shows whether the store opens by
+itself.
 
-When you bring the agent's work out, the sandbox scans it for secrets such
-as passwords and keys, using a tool called **gitleaks**. Without it you can
-still bring work out, but the `push` and `pr` commands refuse to send it on.
-
-Version **8.18 or newer** is needed. Debian 13's own package is older
-(8.16), so this step takes the program from the gitleaks project and checks
-that the download is genuine. Use the same steps on Ubuntu 26.04: this guide
-has not confirmed which version Ubuntu 26.04 packages.
-
-**VM, admin — Debian 13, Ubuntu 26.04 and Fedora.** Download it and check it:
-
-```bash
-cd "$(mktemp -d)"
-case "$(uname -m)" in
-  x86_64)  arch=x64 ;;
-  aarch64) arch=arm64 ;;
-  *) echo "unknown processor: $(uname -m)" ;;
-esac
-v=8.30.1
-curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v$v/gitleaks_${v}_linux_${arch}.tar.gz"
-curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v$v/gitleaks_${v}_checksums.txt"
-grep "linux_${arch}.tar.gz" "gitleaks_${v}_checksums.txt" | sha256sum -c
-```
-
-The block moves to a new temporary folder, works out your processor type,
-downloads version 8.30.1 with its list of checksums, and compares the two.
-
-**Success looks like:** the last line prints the file name followed by
-`OK`.
-
-> **Warning.** If it prints `FAILED`, or `unknown processor`, **stop**. Do
-> not run the next block. A `FAILED` download is not what the project
-> published; try again later.
-
-Then install it, in the same terminal:
-
-```bash
-tar -xzf "gitleaks_${v}_linux_${arch}.tar.gz" gitleaks
-sudo install -m 755 gitleaks /usr/local/bin/gitleaks
-cd ~
-gitleaks version
-```
-
-**Success looks like:** the last line prints `8.30.1`.
-
-## 8. Ubuntu only: switch off the crash reporter
-
-**Skip this step on Debian and Fedora.**
-
-Ubuntu normally sends every program crash to a crash reporter called
-`apport`. The system starts it with administrator rights for every crash,
-including crashes inside a container. The doctor in step 12 warns about
-that.
-
-> **Not tested.** This step was written for Ubuntu 24.04 and has not been
-> run by the project on any Ubuntu release.
-
-**VM, admin — Ubuntu 26.04 only.** First look at the current setting:
-
-```bash
-cat /proc/sys/kernel/core_pattern
-```
-
-If the output starts with `|/usr/share/apport/`, switch it off:
-
-```bash
-sudo systemctl disable --now apport.service
-echo 'kernel.core_pattern=core' | sudo tee /etc/sysctl.d/60-agent-sandbox-core.conf
-sudo sysctl --system >/dev/null
-cat /proc/sys/kernel/core_pattern
-```
-
-**Success looks like:** the last line prints `core`.
-
-If the first output started with something else, leave it alone. The doctor
-will tell you in step 12 whether anything needs doing.
-
-## 9. Restart, then log in as sandboxer
-
-Step 3 may have installed a new system kernel, and a restart also proves
-that the disk store comes back by itself.
-
-**VM, admin — Debian 13, Ubuntu 26.04 and Fedora:**
+**VM, as admin:**
 
 ```bash
 sudo reboot
 ```
 
-Your SSH connection closes. Wait about a minute.
+The connection closes. Wait about a minute.
 
-**Workstation.** From now on you log in **as `sandboxer`**. To save typing,
-add these lines to the file `~/.ssh/config` on your workstation. Create the
-file if it does not exist. On Windows it is `C:\Users\<you>\.ssh\config`.
+From here on you log in **as `sandboxer`**.
 
-```
-Host sandbox
-    HostName <vm-address>
-    User sandboxer
-    ForwardAgent no
-```
-
-Then connect:
+**Workstation:**
 
 ```bash
-ssh sandbox
+ssh sandboxer@<vm-address>
 ```
 
-**Success looks like:** a prompt that starts with `sandboxer@`.
+**You should see:** a prompt that starts with `sandboxer@`.
 
-> **Warning.** Always log in this way: over SSH, directly as `sandboxer`. Do
-> **not** log in as the admin and then switch with `su sandboxer` or
-> `sudo -u sandboxer`. That gives no proper login session, and Podman's
-> limits and the keyring then do not work.
+> **Warning.** Always reach this account this way, by SSH. Do not log in as
+> admin and switch with `su` or `sudo -u`. Podman needs a real login
+> session, and without one its limits do not work.
 
-## 10. Check the account
-
-**VM, sandboxer — Debian 13, Ubuntu 26.04 and Fedora.** Run each line and compare:
+**VM, as sandboxer.** Check three things:
 
 ```bash
 whoami
@@ -480,66 +339,114 @@ whoami
 Must print `sandboxer`.
 
 ```bash
-id
-```
-
-The list of groups must **not** contain `sudo`, `wheel` or `admin`.
-
-```bash
-sudo -n true
-```
-
-Must **fail** with a message that a password is required, that the user
-may not run `sudo`, or that `sudo` is not installed. A failure is the
-correct result here.
-
-```bash
-echo "$XDG_RUNTIME_DIR"
-```
-
-Must print `/run/user/` followed by a number. If it prints an empty line,
-you did not log in over SSH as `sandboxer`. Log out and repeat step 9.
-
-```bash
 df -h /var/lib/agent-sandbox-store
 ```
 
-Must show about `20G` again, now after the restart.
+Must again show about `20G` on a `/dev/loop` device. If it shows the main
+disk instead, the store did not open at start-up. Log in as admin, run
+`sudo mount /var/lib/agent-sandbox-store`, and note that you will have to do
+so after each restart until `/etc/fstab` is corrected. That the store opens
+by itself after a restart is not in the project's records.
 
 ```bash
 podman info --format '{{.Host.Security.Rootless}} {{.Version.Version}} {{.Host.NetworkBackend}}'
 ```
 
-Must print three things: `true`, a version number of 4.4 or higher, and
-`netavark`.
+Must print three words: `true`, a version of 4.4 or higher, and `netavark`.
+If Podman prints an error instead, see
+[Troubleshooting](07-troubleshooting.md#podman-problems).
 
-- If the last word is `cni` instead of `netavark`, see
-  [Troubleshooting](07-troubleshooting.md#podman-uses-the-cni-network-backend).
-- If `podman info` prints an error, read its first line and look it up in
-  [Troubleshooting](07-troubleshooting.md).
+## 7. Install the secret scanner
 
-## 11. Download agent-sandbox
+Before the agent's work may be sent on, the sandbox scans it for passwords
+and keys with a program called **gitleaks**. Version 8.18 or newer is
+required. Debian 13's own package is version 8.16, which the sandbox
+refuses to use, so install the release the project tested, 8.30.1, directly
+from the gitleaks project. Which version Ubuntu 26.04 packages is not
+known to this guide, so do the same there.
 
-**VM, sandboxer — Debian 13, Ubuntu 26.04 and Fedora:**
+This installs it for the `sandboxer` account only. No `sudo` is needed.
+
+**VM, as sandboxer (Debian 13 and Ubuntu 26.04).** First find your
+processor type:
+
+```bash
+uname -m
+```
+
+- `x86_64`: use the block below as it is.
+- `aarch64`: replace `x64` with `arm64` in **all four** places below. The
+  project's test used `x64` only.
+- Anything else: stop. This guide does not cover it.
+
+```bash
+cd "$(mktemp -d)"
+curl -fsSLO https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+curl -fsSLO https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_checksums.txt
+grep linux_x64.tar.gz gitleaks_8.30.1_checksums.txt | sha256sum -c
+```
+
+The first line moves to a new, empty temporary folder. The next two
+download the program and the project's list of checksums. The last compares
+the download with that list.
+
+**You should see:** the file's name followed by `OK`.
+
+> **Warning.** If you see `FAILED`, or nothing at all, **stop**. Do not run
+> the next block. The download is not what the gitleaks project published.
+
+```bash
+tar -xzf gitleaks_8.30.1_linux_x64.tar.gz gitleaks
+install -Dm755 gitleaks ~/.local/bin/gitleaks
+cd ~
+```
+
+This unpacks the program and puts it in `~/.local/bin`, a folder for your
+own programs.
+
+Now log out and back in, so the system notices the new folder:
+
+```bash
+exit
+```
+
+**Workstation:**
+
+```bash
+ssh sandboxer@<vm-address>
+```
+
+**VM, as sandboxer:**
+
+```bash
+gitleaks version
+```
+
+**You should see:** `8.30.1`. If you see `command not found`, see
+[Troubleshooting](07-troubleshooting.md#gitleaks-command-not-found).
+
+## 8. Download agent-sandbox
+
+**VM, as sandboxer (Debian 13 and Ubuntu 26.04):**
 
 ```bash
 git clone https://gitlab.nightadapt.org/vbox_code/agent-sandbox-bundle ~/agent-sandbox
 cd ~/agent-sandbox
 ```
 
-This copies the project into a folder named `agent-sandbox` in your home
-folder and moves into it.
+This copies the project into the folder `agent-sandbox` in your home folder
+and moves into it.
 
-**Every `./sandbox` and `scripts/...` command from here on is run inside
-`~/agent-sandbox`.** Whenever you log in again, run `cd ~/agent-sandbox`
-first.
+**You should see:** `ls` lists a file named `sandbox`.
 
-Next, tell git who you are. The agent's saved changes ("commits") carry this
-name and address, and saving fails without them. Replace both placeholders.
-Use the name and email address you use on GitHub or GitLab.
+**From now on, run every `./sandbox` and `scripts/` command from inside
+`~/agent-sandbox`.** After each login, type `cd ~/agent-sandbox` first.
+
+Next, tell git your name and email address. The agent's saved changes carry
+them. Replace both placeholders.
 
 ```bash
-git config --global user.name  "<Your Name>"
+git config --global user.name "<Your Name>"
 git config --global user.email "<you@example.com>"
 ```
 
@@ -550,184 +457,166 @@ git config --global --get user.name
 git config --global --get user.email
 ```
 
-**Success looks like:** your name and your email address, one per line.
+**You should see:** your name, then your address.
 
-## 12. Run the doctor
+## 9. Check the machine with the doctor
 
-The doctor checks everything the sandbox depends on. It changes nothing.
+The doctor examines the machine and reports. Apart from creating your
+settings file the first time, it changes nothing.
 
-**VM, sandboxer — Debian 13, Ubuntu 26.04 and Fedora:**
+**VM, as sandboxer:**
 
 ```bash
 ./sandbox doctor
 ```
 
-It prints one line per check, marked `ok`, `warn` or `FAIL`. Under every
-`FAIL` is a line starting with `fix:` that says what to do.
+It prints one line per check. Each starts with `ok`, `warn` or `FAIL`.
+Under each `FAIL` is a line starting with `fix:`.
 
-**Success looks like:** the last line is `This host is ready.`
+**You should see, as the last line:** `This host is ready.`
 
-**Not ready yet:** the last line is
-`Not safe to run yet: fix the FAIL lines above.` Every `FAIL` must be fixed
-before the sandbox will run. Some fixes need the admin account: open a
-second terminal, log in as the admin, run the fix there, then run
-`./sandbox doctor` again as `sandboxer`.
+**If the last line is** `Not safe to run yet: fix the FAIL lines above.`,
+every `FAIL` must be dealt with. Most fixes need administrator rights, which
+`sandboxer` does not have. Open a second terminal, log in as admin, run the
+fix there, come back and run `./sandbox doctor` again.
 
-> **Warning.** Read a `fix:` line before you run it, and never work around a
-> `FAIL` in another way. Each check exists because a protection depends on
-> it.
+> **Warning.** Do not work around a `FAIL`. Each check is there because a
+> protection depends on it.
 
-Some `warn` lines are expected at this point:
+### `FAIL` lines you may meet on a new VM
 
-| `warn` line contains | What to do |
+| The line says | What to do |
 |---|---|
-| `no SELinux on this host, and rootless Podman applies no AppArmor profile` | Nothing. This is normal on Debian and Ubuntu. On Fedora, where SELinux is on, this line is `ok`. |
-| `your account has no keyring` or a keyring that is locked | Step 13 deals with it. |
-| `crashes are piped to ...` | On Ubuntu, step 8 was skipped; do it now. On Debian or Fedora, read the line: it names the command an admin can run. |
-| `gitleaks is not installed` or `gitleaks ... is too old` | Step 7 was skipped or did not work. |
-| `no disk store is set up` | Step 6 did not work. Run `df -h /var/lib/agent-sandbox-store` to see what is there. |
+| `cgroup v2, but your user may not set limits for: ...` | The system has not handed resource limits to ordinary users. As admin, run the three commands below this table. Then log out of `sandboxer` and back in. |
+| `your subordinate UID range does not reach 61003` (or `GID`) | The account has no spare user numbers, or too few. See [Troubleshooting](07-troubleshooting.md#the-subordinate-range-does-not-reach-61003). |
+| `Podman uses the '...' network backend, not netavark` | See [Troubleshooting](07-troubleshooting.md#podman-does-not-use-netavark). |
+| `Podman ... is too old` | The operating system is older than this guide covers. |
+| `the session may use up to ... of memory and this host has ... available` | The VM has too little free memory for the standard settings. Use the smaller settings below. |
 
-The `FAIL` lines you are most likely to see on a new VM:
+The three commands for the first row, **VM, as admin:**
 
-| `FAIL` line contains | Fix |
+```bash
+sudo mkdir -p /etc/systemd/system/user@.service.d
+printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf
+sudo systemctl daemon-reload
+```
+
+On the project's Debian 13 test machine this was not needed.
+
+### `warn` lines and what they mean
+
+Warnings do not stop the sandbox. Decide about each one.
+
+| The line says | What it means |
 |---|---|
-| `your user may not set limits for` | Step 5 was skipped. Do it as admin, then log out of `sandboxer` and back in. |
-| `range does not reach 61003` | The account has no spare user numbers, or too few. See [Troubleshooting](07-troubleshooting.md#doctor-says-the-subordinate-range-does-not-reach-61003). |
-| `Podman ... is too old` | The system is too old. See step 1. |
-| `network backend, not netavark` | See [Troubleshooting](07-troubleshooting.md#podman-uses-the-cni-network-backend). |
-| `images/PINS still has UNPINNED base images` | Run `scripts/pin-images.sh` once. See [Maintenance](06-maintenance.md#about-pinned-images). |
+| `no SELinux on this host, and rootless Podman applies no AppArmor profile: barrier B05 is absent here` | Expected on Debian and Ubuntu. One optional extra layer of protection does not exist on these systems. Nothing to do. |
+| `no disk store is set up` | The sandbox did not find the store from step 5. Check `df -h /var/lib/agent-sandbox-store`. If the store is there, the doctor prints a line starting `then: echo STORE=`; run that line as `sandboxer`, then run the doctor again. |
+| `your account has no keyring` | Expected until step 10. |
+| `gitleaks is not installed` or `gitleaks ... is too old` | Step 7 did not succeed. |
+| `this account is in a sudo group` or `can run sudo without a password` | You are not logged in as `sandboxer`, or `sandboxer` was given administrator rights. |
+| `crashes are piped to ...` | Likely on Ubuntu, whose crash reporter runs with administrator rights for every program crash, including crashes inside a container. See the note below. |
+| `the store's file ... is sparse` | The 20 GB file does not yet hold its full space. The line prints a command for an admin that fixes it. |
 
-## 13. Create a keyring
+**About `crashes are piped to ...`.** The doctor prints the command
+`sudo sysctl kernel.core_pattern=core`, which an admin can run to switch the
+reporter off. That setting lasts until the next restart. How to make it
+permanent on Ubuntu 26.04 has not been established by this project; see
+[Open questions](09-reference.md#open-questions). The sandbox also forbids
+its containers from writing crash files, whatever this setting is.
 
-A **keyring** is a locked box, protected by a password, where the system
-keeps secrets for your account. The sandbox keeps the model credential there
-between sessions, so you paste it once and not at every start.
+### Smaller settings for a VM with 8 GB
 
-An account that is only reached over SSH has no keyring yet. This script
-creates one.
+Skip this if the doctor's `memory:` line is `ok`.
 
-**VM, sandboxer — Debian 13, Ubuntu 26.04 and Fedora:**
+These are the settings the project's own test used. They reduce a session
+from 6.5 GB to 3.5 GB by giving the agent 2 GB of working memory instead of
+4 GB, and half the temporary space.
+
+**VM, as sandboxer:**
+
+```bash
+printf '%s\n' MEM=2g TMP_SIZE=512m HOME_SIZE=512m >> ~/.config/agent-sandbox/settings
+./sandbox doctor
+```
+
+**You should see:** a line `ok    memory: the session may use up to 3.5 GB`
+followed by how much is available.
+
+## 10. Optional: create a keyring
+
+A **keyring** is a locked box for secrets, protected by a password you
+choose. With one, you give the sandbox your model credential once. Without
+one, the sandbox asks for the credential every time you start a session and
+stores nothing on the VM. Both are sound choices. A Codex subscription
+login is the exception: it needs the keyring.
+
+> **Not tested.** The script below was written after the project's test on
+> a real machine and has only been run in its automated tests.
+
+**VM, as sandboxer:**
 
 ```bash
 scripts/keyring-unlock.py
 ```
 
-It asks `Choose a password for the new keyring:`. Type a new password and
-press Enter. Nothing appears as you type; that is normal.
+It asks `Choose a password for the new keyring:`. Type a password and press
+Enter. Nothing shows while you type.
 
-> **Warning.** It asks **only once**, with no second prompt to catch a typing
-> mistake. The safest way is to create the password in a password manager and
-> paste it. **Keep this password.** After every restart of the VM the keyring
-> is locked again and the sandbox asks you for it.
+> **Warning.** It asks only once and there is no way to recover a forgotten
+> password. Create the password in a password manager and paste it. You
+> will need it after every restart of the VM.
 
-**Success looks like:** it prints `created a keyring and made it the default`
-and `the keyring is unlocked; ./sandbox login can store the credential now`.
+**You should see:** `created a keyring and made it the default`, then
+`the keyring is unlocked; ./sandbox login can store the credential now`.
 
-**Check:**
+Run `./sandbox doctor` again. It should now show
+`ok    the keyring is unlocked`.
 
-```bash
-./sandbox doctor
-```
+## 11. Optional: store the model credential
 
-It should now include a line saying `ok    the keyring is unlocked`.
+Skip this if you skipped step 10. The sandbox will ask for the credential
+when you start a session.
 
-**You may skip the keyring.** Then the sandbox asks for the model credential
-at every start and nothing is stored on the VM. That is a sound choice too.
-One exception: a Codex subscription login needs the keyring.
-[Credentials](03-credentials.md#where-the-model-credential-is-kept) compares
-the two.
+The **model credential** lets the sandbox send requests to an AI model on
+your account. Which one you need depends on the agent:
 
-## 14. Store the model credential
+| Agent | Credential |
+|---|---|
+| Claude Code (the default) | A token from the command `claude setup-token`, or an Anthropic API key |
+| Codex | Your ChatGPT login, or an OpenAI API key |
+| OpenCode | An Anthropic API key |
 
-The **model credential** is what lets the sandbox send requests to the AI
-model on your dedicated account. You create it on your **workstation**,
-because that needs a web browser, and then paste it into the VM.
+[Credentials](03-credentials.md) explains each. This step shows the
+default: Claude Code with a Claude subscription.
 
-This step covers **Claude Code with a Claude subscription**, the default.
-For Codex, or for an API key, follow
-[Credentials](03-credentials.md#storing-a-model-credential) instead and then
-come back.
+1. **Workstation.** On a computer where Claude Code is installed and signed
+   in with the account you want the sandbox to use, run:
 
-**Workstation.** You need Claude Code installed here to create the token.
-If it is not installed, follow Anthropic's own installation instructions for
-Claude Code. Then run:
+   ```bash
+   claude setup-token
+   ```
 
-```bash
-claude setup-token
-```
+   It prints a token. According to the sandbox, the token is valid for one
+   year and can make model requests and nothing else. Copy it. This guide
+   does not cover installing Claude Code; see its maker's instructions.
 
-A browser opens. **Sign in as the dedicated sandbox account**, not your
-everyday one, and approve. The terminal then prints a token: a long line of
-letters and digits. It is valid for one year and can only make model
-requests. Copy it.
+2. **VM, as sandboxer:**
 
-> **Warning.** Treat the token like a password. Do not paste it into a chat,
-> an email, a document or a file. Paste it only at the prompt below.
+   ```bash
+   ./sandbox login
+   ```
 
-**VM, sandboxer — Debian 13, Ubuntu 26.04 and Fedora:**
+   It asks `Paste that token:`. Paste the token and press Enter. Nothing
+   shows as you paste.
 
-```bash
-./sandbox login
-```
+> **Warning.** Paste the token only at that prompt. Never put it in a file,
+> a message or a command line.
 
-It asks `Paste that token:`. Paste the token and press Enter. Nothing
-appears as you paste; that is on purpose. In most terminals you paste with a
-right-click, Ctrl+Shift+V, or Cmd+V on a Mac.
+**You should see:** a message starting
+`Stored in your OS keyring as agent-sandbox / claude / oauth.` It ends with
+how to cancel the token later. Read it.
 
-**Success looks like:** a message that begins
-`Stored in your OS keyring as agent-sandbox / claude / oauth.` It then lists
-three things to do: use a dedicated account, switch overage billing off, and
-how to revoke the token. Read them.
+## Done
 
-## You are ready
-
-The VM is set up. You do steps 1 to 14 once.
-
-Next: [Everyday use](02-everyday-use.md) starts your first session.
-
-## What was installed, and why nothing else is needed
-
-Everything the sandbox needs on the VM to build its images and run a
-session is now present:
-
-| Needed for | Programs | Installed in |
-|---|---|---|
-| Building and running containers | Podman with its networking and rootless helpers | Step 3 |
-| The launcher itself | `bash`, `git`, `jq`, `openssl`, `curl`, standard system tools | Step 3, or part of the system |
-| The keyring | `secret-tool`, `gnome-keyring`, Python 3 with its GObject bindings, `busctl` (part of systemd) | Step 3 |
-| The secret scan at export | gitleaks 8.18 or newer | Step 7 |
-
-The images themselves are built by `./sandbox run` the first time it is
-needed. That downloads the pinned base images, the agent programs and
-system packages from the internet, so the VM needs ordinary outgoing
-internet access during a build. Node.js is **not** needed on the VM; it is
-inside the images.
-
-Optional: `gh` or `glab`, only if you want `./sandbox pr` to open the
-request itself. Running the project's own tests needs more; see
-[Reference](09-reference.md#for-developers-what-the-tests-need).
-
-## macOS (not tested)
-
-> **Not tested.** The sandbox has code for macOS, but nothing on a Mac has
-> been run by the project.
-
-On a Mac, Podman runs its containers inside a small Linux VM of its own.
-There is no disk store there, so workspaces are held in memory. One default
-session then needs about 11 GB, which is why the VM below is given 12 GB.
-
-**Mac, in the Terminal app.** These lines need [Homebrew](https://brew.sh),
-a package installer for macOS:
-
-```bash
-brew install podman git jq
-podman machine init --memory 12288
-podman machine start
-```
-
-Then continue from [step 11](#11-download-agent-sandbox) on the Mac itself,
-skipping step 13: macOS keeps the credential in its own Keychain.
-`./sandbox doctor` reports what else is missing, gitleaks in particular.
-
-A simpler and better isolated choice is to create a Linux VM on the Mac and
-follow this page inside it from the start.
+The VM is ready. Continue with [Everyday use](02-everyday-use.md) to start
+your first session.
