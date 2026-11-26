@@ -7,15 +7,16 @@ static:
   tags:
     - docker-shell
     - linux
+  # Node 22 is what tests/sidecar needs; Debian 13's own package is Node 20.
   # Used when the runner starts jobs in containers; ignored by a shell runner.
-  image: debian:trixie
+  image: node:22-trixie
   before_script:
     # In a container the job is root and the tools are installed here. On a
     # shell runner they must already be on the machine.
     - |
       if [ "$(id -u)" = 0 ] && command -v apt-get > /dev/null; then
         apt-get update
-        apt-get install -y --no-install-recommends make git shellcheck jq nodejs ca-certificates
+        apt-get install -y --no-install-recommends make git shellcheck jq ca-certificates
       fi
     - |
       for tool in make git shellcheck jq node; do
@@ -23,6 +24,16 @@ static:
       done
     - node --version
   script:
-    # tests/launcher/refusals.sh fails under a stricter umask.
-    - umask 022
-    - make test
+    # ./sandbox refuses to run as root, and so do the tests that start it.
+    # In a container, hand the checkout to an ordinary user and run as that
+    # user. umask 022 because tests/launcher/refusals.sh fails under a
+    # stricter one.
+    - |
+      if [ "$(id -u)" = 0 ]; then
+        id ci > /dev/null 2>&1 || useradd --create-home ci
+        chown -R ci: .
+        runuser -u ci -- env HOME=/home/ci sh -c 'umask 022 && make test'
+      else
+        umask 022
+        make test
+      fi
