@@ -142,6 +142,19 @@ parse_size() {
   esac
 }
 
+# overcommit_tenths <value> — MEM_OVERCOMMIT as written (1, 1.5, 2) in tenths
+# (10, 15, 20), which is what doctor.sh counts in.
+overcommit_tenths() {
+  local value="$1"
+  if ! [[ "$value" =~ ^[1-9](\.[0-9])?$ ]]; then
+    die "MEM_OVERCOMMIT: '$value' is not a factor. Write 1, 1.5, 2 ...: 1 or more, with at most one digit after the point"
+  fi
+  case "$value" in
+    *.*) printf '%s' "${value%.*}${value#*.}" ;;
+    *)   printf '%s0' "$value" ;;
+  esac
+}
+
 # parse_duration <what> <value> — a duration such as 90m, 4h or 2d, in seconds.
 parse_duration() {
   local what="$1" value="$2" number unit
@@ -211,6 +224,7 @@ TTL|none|A time limit after which Podman stops the session (4h, 2d ...), or none
 BUDGET|500|How many model requests a session may make.
 TMP_SIZE|1g|Size of /tmp, held in memory.
 HOME_SIZE|1g|Size of the home directory, held in memory.
+MEM_OVERCOMMIT|1|How many times this host's memory may be promised to running sessions in all: 1, 1.5, 2 ... Above 1, sessions that fill their limits together can use up the host.
 WORKSPACE_SIZE|4g|Size of the workspace: one session's share of the disk store, or its cap when held in memory.
 WORKSPACE_DRIVER|auto|auto (on the disk store when STORE is set, in memory when it is not), local or memory.
 STORE||The disk store: a filesystem of fixed size that you own. doctor explains how to make one.
@@ -1364,7 +1378,7 @@ run_cleanup() {
 cmd_run() {
   local source="" auto=0 strict=0 io_limit="" store_device service names count=0
   local mem cpus pids nproc ttl budget tmp_size home_size workspace_size
-  local mem_bytes tmp_bytes home_bytes ttl_seconds total helpers used credential
+  local mem_bytes tmp_bytes home_bytes ttl_seconds total helpers used credential overcommit
   local relay_host="" relay_token="" relay_user=x-access-token relay_remote="" image_ids git_token="" push_url=""
   local doctor_args=() launch_args=() cli_args=() status=0
 
@@ -1516,7 +1530,8 @@ cmd_run() {
   total=$(( SANDBOX_MEM_LIMIT + helpers ))
   # The remaining refusals: Podman new enough, cgroup v2 with the controllers
   # delegated, the id range, the seccomp file, the store, and enough memory.
-  "$SANDBOX_ROOT/scripts/doctor.sh" --preflight --memory "$total" ${doctor_args[@]+"${doctor_args[@]}"} || exit 1
+  overcommit="$(overcommit_tenths "$(setting MEM_OVERCOMMIT)")" || exit 1
+  "$SANDBOX_ROOT/scripts/doctor.sh" --preflight --memory "$total" --overcommit "$overcommit" ${doctor_args[@]+"${doctor_args[@]}"} || exit 1
   say "This session may use up to $(human_bytes "$total") of this host's memory:"
   say "  agent $(human_bytes "$SANDBOX_MEM_LIMIT") = $mem for processes + $tmp_size /tmp + $home_size home + 64m shared memory$([ "$WORKSPACE_DRIVER" = memory ] && printf ' + %s workspace' "$workspace_size")"
   say "  proxy, sidecar, keeper and services $(human_bytes "$helpers")"
@@ -2462,10 +2477,12 @@ EOF
 
 cmd_doctor() {
   [ $# -eq 0 ] || die "usage: ./sandbox doctor"
-  local store memory args=()
+  local store memory overcommit args=()
   memory="$(default_session_memory)" \
     || die "your settings file has a value that cannot be read (see above): $SANDBOX_CONFIG_DIR/settings"
-  args=(--memory "$memory")
+  overcommit="$(overcommit_tenths "$(setting MEM_OVERCOMMIT)")" \
+    || die "your settings file has a value that cannot be read (see above): $SANDBOX_CONFIG_DIR/settings"
+  args=(--memory "$memory" --overcommit "$overcommit")
   store="$(setting STORE)"
   if [ -n "$store" ]; then args+=(--store "$store"); fi
   "$SANDBOX_ROOT/scripts/doctor.sh" "${args[@]}"

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **The memory check before a session counts promises, not the free memory
+  of the moment.** `run` used to compare the new session's limit with
+  `MemAvailable` at that instant. Two sessions started straight after a
+  reboot were both let in; the second was refused an hour later, and by a
+  few megabytes on an 8 GB host even with nothing else running. It now adds
+  up the memory limits of every running session container, adds the new
+  session's, and refuses if that is more than the host's memory. The
+  refusal gives the three figures and the shortfall. A new setting,
+  `MEM_OVERCOMMIT` (default `1`), lets that total be a multiple of the
+  host's memory for sessions that will not fill their limits together.
+  Less free memory than the session's limit is now a warning, from `run`
+  and from `doctor`. No barrier changes: each container's own limit is set
+  as before. Covered by `tests/launcher/memory.sh` with a stand-in for
+  Podman; not yet run on a real host.
+
 - **Docs: written again from the code and the records, for a freshly
   installed VM on Debian 13 or Ubuntu 26.04 LTS.** The README, the guides
   ([Install](docs/01-install.md), [Everyday use](docs/02-everyday-use.md),

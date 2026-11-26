@@ -29,6 +29,7 @@ fi
 
 MODE=full          # full | runtime | preflight
 NEED_MEMORY=""
+OVERCOMMIT=10      # MEM_OVERCOMMIT in tenths: 10 = the host's memory, once
 NEED_IO=""
 STORE=""
 STORE_DEVICE=""
@@ -63,6 +64,21 @@ bad() {
 human_bytes() {
   local tenths=$(( $1 * 10 / 1073741824 ))
   printf '%s.%s GB' "$(( tenths / 10 ))" "$(( tenths % 10 ))"
+}
+
+# The same, in MB below 1 GB: for a difference, which is often small.
+human_short() {
+  if [ "$1" -lt 1073741824 ]; then
+    printf '%s MB' "$(( ($1 + 1048575) / 1048576 ))"
+  else
+    human_bytes "$1"
+  fi
+}
+
+# A warning that run shows as well: doctor's other warnings are for the full
+# report only.
+short_now() {
+  if [ "$MODE" = full ]; then warn "$1"; else printf 'warning: %s\n' "$1" >&2; fi
 }
 
 # ---------------------------------------------------------------------------
@@ -439,30 +455,83 @@ check_store() {
 # ---------------------------------------------------------------------------
 # Memory. A session's limit covers its processes and its memory-backed files,
 # so it can really take that much from the host.  [physical B10]
+#
+# What is compared is promises with the host's size: the limits of every
+# session container that is running now, plus this session's, against the
+# host's memory times MEM_OVERCOMMIT. The answer is then the same whenever it
+# is asked. (It used to be this session's limit against the memory free at
+# that instant, so two sessions started one after the other were both let in
+# and the second was refused an hour later.) Memory that happens to be short
+# right now is a warning: the limits themselves do not depend on this check.
 # ---------------------------------------------------------------------------
-host_available_bytes() {
-  local key value _
-  if [ -r /proc/meminfo ]; then
-    while read -r key value _; do
-      if [ "$key" = MemAvailable: ]; then
-        printf '%s' "$(( value * 1024 ))"
-        return 0
-      fi
-    done < /proc/meminfo
-  fi
-  # No /proc (macOS): ask Podman about the machine it runs the containers on.
-  podman info --format '{{.Host.MemFree}}' 2>/dev/null || printf '0'
+
+# meminfo_bytes <Key:> — a line of /proc/meminfo, in bytes. Prints nothing
+# when there is no such file (macOS). (The variable exists for the tests.)
+meminfo_bytes() {
+  local file="${SANDBOX_MEMINFO:-/proc/meminfo}" key value _
+  [ -r "$file" ] || return 0
+  while read -r key value _; do
+    if [ "$key" = "$1" ]; then
+      printf '%s' "$(( value * 1024 ))"
+      return 0
+    fi
+  done < "$file"
 }
 
+# No /proc (macOS): ask Podman about the machine it runs the containers on.
+host_total_bytes() {
+  local bytes
+  bytes="$(meminfo_bytes MemTotal:)"
+  [ -n "$bytes" ] || bytes="$(podman info --format '{{.Host.MemTotal}}' 2>/dev/null || true)"
+  case "$bytes" in ''|*[!0-9]*) bytes=0 ;; esac
+  printf '%s' "$bytes"
+}
+
+host_available_bytes() {
+  local bytes
+  bytes="$(meminfo_bytes MemAvailable:)"
+  [ -n "$bytes" ] || bytes="$(podman info --format '{{.Host.MemFree}}' 2>/dev/null || true)"
+  case "$bytes" in ''|*[!0-9]*) bytes=0 ;; esac
+  printf '%s' "$bytes"
+}
+
+# The memory limits of every session container that is running, added up.
+# Fails when Podman cannot be asked: that must not pass for "none".
+sessions_committed_bytes() {
+  local names name limit sum=0
+  names="$(podman ps --filter "label=agent-sandbox.session" --format '{{.Names}}')" || return 1
+  for name in $names; do
+    # A container that has gone since the listing holds nothing.
+    limit="$(podman inspect --format '{{.HostConfig.Memory}}' "$name" 2>/dev/null)" || continue
+    case "$limit" in ''|*[!0-9]*) continue ;; esac
+    sum=$(( sum + limit ))
+  done
+  printf '%s' "$sum"
+}
+
+# 15 -> 1.5
+tenths() { printf '%s.%s' "$(( $1 / 10 ))" "$(( $1 % 10 ))"; }
+
 check_memory() {
-  local available
+  local total available committed budget over times=""
+  total="$(host_total_bytes)"
   available="$(host_available_bytes)"
-  case "$available" in ''|*[!0-9]*) available=0 ;; esac
+  if ! committed="$(sessions_committed_bytes)"; then
+    bad "Podman could not list the running sessions, so the memory they hold is not known" \
+        "run: podman ps --filter label=agent-sandbox.session   and fix what it reports"
+    return 0
+  fi
+  budget=$(( total * OVERCOMMIT / 10 ))
+  [ "$OVERCOMMIT" -eq 10 ] || times=", counted $(tenths "$OVERCOMMIT") times (MEM_OVERCOMMIT)"
+  if [ $(( committed + NEED_MEMORY )) -gt "$budget" ]; then
+    over=$(( committed + NEED_MEMORY - budget ))
+    bad "the session may use up to $(human_bytes "$NEED_MEMORY") of memory and running sessions already hold $(human_bytes "$committed"): $(human_short "$over") more than this host has ($(human_bytes "$total")$times)" \
+        "to get back into a session that already exists, use ./sandbox resume instead of run (it takes no new memory); otherwise lower --mem or --workspace-size, destroy sessions you no longer need, or use --workspace-driver local. If your sessions will not fill their limits at the same time, raise MEM_OVERCOMMIT in your settings file (1.5 lets them be promised one and a half times this host's memory)"
+    return 0
+  fi
+  ok "memory: the session may use up to $(human_bytes "$NEED_MEMORY"); running sessions hold $(human_bytes "$committed") of this host's $(human_bytes "$total")$times"
   if [ "$NEED_MEMORY" -gt "$available" ]; then
-    bad "the session may use up to $(human_bytes "$NEED_MEMORY") of memory and this host has $(human_bytes "$available") available" \
-        "to get back into a session that already exists, use ./sandbox resume instead of run (it takes no new memory); otherwise lower --mem or --workspace-size, destroy sessions you no longer need, or use --workspace-driver local"
-  else
-    ok "memory: the session may use up to $(human_bytes "$NEED_MEMORY"); $(human_bytes "$available") is available"
+    short_now "only $(human_bytes "$available") of memory is free right now, less than the $(human_bytes "$NEED_MEMORY") this session may use. It can start; if it fills its limit while the rest stays in use, this host runs out of memory"
   fi
 }
 
@@ -493,10 +562,11 @@ main() {
       --preflight)    MODE=preflight ;;
       --runtime-only) MODE=runtime ;;
       --io)           NEED_IO=1 ;;
-      --memory|--store|--store-device)
+      --memory|--overcommit|--store|--store-device)
         [ $# -ge 2 ] || { echo "doctor: $1 needs a value" >&2; exit 2; }
         case "$1" in
           --memory)       NEED_MEMORY="$2" ;;
+          --overcommit)   OVERCOMMIT="$2" ;;
           --store)        STORE="$2" ;;
           --store-device) STORE_DEVICE="$2" ;;
         esac
@@ -507,6 +577,7 @@ main() {
     shift
   done
   case "$NEED_MEMORY" in *[!0-9]*) echo "doctor: --memory takes a number of bytes" >&2; exit 2 ;; esac
+  case "$OVERCOMMIT" in [1-9][0-9]|[1-9][0-9][0-9]) ;; *) echo "doctor: --overcommit takes a number of tenths, 10 or more" >&2; exit 2 ;; esac
 
   check_account
   check_podman

@@ -17,7 +17,7 @@ estimate or has not been run, the page says so.
 | Account | Not `root` | Yes; refuses `root`. An account with `sudo` gets a warning only. |
 | Spare user numbers | The account's range must cover container user numbers up to 61003 | Yes; refuses otherwise |
 | `git` | Installed | Yes; refuses otherwise |
-| Free memory | 6.5 GB for a session with the standard settings and a disk store; 10.5 GB without a store | Yes; refuses otherwise |
+| Memory | 6.5 GB for each session with the standard settings and a disk store; 10.5 GB without a store. The limits of all running sessions together must fit in the VM's memory. | Yes; refuses otherwise. Warns if less than one session's limit is free at that moment. |
 | Internet access | For downloads during setup, image builds, and the model provider | No |
 
 Only one combination has been run: Debian 13.7, kernel 6.12, x86-64,
@@ -134,6 +134,7 @@ echo TTL=4h >> ~/.config/agent-sandbox/settings
 | `BUDGET` | `500` | Model requests a session may make |
 | `TMP_SIZE` | `1g` | Size of `/tmp` in the container, held in memory |
 | `HOME_SIZE` | `1g` | Size of the agent's home folder, held in memory |
+| `MEM_OVERCOMMIT` | `1` | How many times the VM's memory may be promised to running sessions in total: `1`, `1.5`, `2`. Above 1, sessions that fill their limits together can exhaust the VM. |
 | `WORKSPACE_SIZE` | `4g` | One session's share of the disk store |
 | `WORKSPACE_DRIVER` | `auto` | `auto`, `local` (the store) or `memory` |
 | `STORE` | empty | The disk store's folder. Filled in automatically if the store exists when the file is first created. |

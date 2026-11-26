@@ -201,14 +201,40 @@ Two need more room.
 
 ## Starting a session
 
-### `the session may use up to ... of memory and this host has ... available`
+### `the session may use up to ... of memory and running sessions already hold ...`
 
-- **Check:** `free -h`, and `ls -d ~/.local/state/agent-sandbox/asb-*` to
-  see whether another session is holding memory.
+The sandbox adds up the memory limits of every session that is running,
+adds the new one, and refuses if the total is more than the VM's memory.
+The message gives all three figures and the shortfall. How much memory
+happens to be free at that moment plays no part, so restarting the VM does
+not change the answer.
+
+- **Check:** `ls -d ~/.local/state/agent-sandbox/asb-*` to see which
+  sessions exist.
 - **Then:** to return to a session you already have, use
   `./sandbox resume`, which needs no new memory. Otherwise export and
   destroy a session you no longer need, or use the smaller settings in
   [Install, step 9](01-install.md#smaller-settings-for-a-vm-with-8-gb).
+- **If your sessions rarely fill their limits:** you can let the sandbox
+  promise more memory than the VM has. This line allows one and a half
+  times:
+
+  ```bash
+  echo MEM_OVERCOMMIT=1.5 >> ~/.config/agent-sandbox/settings
+  ```
+
+  > **Warning.** Each session still keeps its own limit. But if several
+  > fill their limits at once, the VM runs out of memory and the system
+  > stops programs to recover. Work in a stopped program is lost.
+
+### `warning: only ... of memory is free right now`
+
+The session fits by the count above, but less memory is free at this
+moment than the session may use. It starts anyway.
+
+- **Check:** `free -h`, to see what is using the memory.
+- **Then:** nothing, if the session will stay well under its limit.
+  Otherwise close what is using the memory, or destroy a session.
 
 ### `could not clone ...`
 
