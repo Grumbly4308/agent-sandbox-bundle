@@ -45,7 +45,7 @@ WATCH_INTERVAL=30     # seconds between two looks by the host watchdog
 
 # The session a command works on. Filled by cmd_run or load_session; the names
 # are the keys of the session's state file.
-SESSION="" SESSION_DIR="" AGENT="" AUTH="" TOOLCHAIN="" BRANCH="" BASE_COMMIT=""
+SESSION="" SESSION_DIR="" AGENT="" AUTH="" TOOLCHAIN="" BRANCH="" BASE_COMMIT="" DEFAULT_BRANCH=""
 ORIGIN_URL="" DEADLINE_EPOCH="" SUBNET="" EGRESS_SUBNET="" WORKSPACE_DRIVER=""
 SERVICES="" GIT_RELAY="" CREATED_EPOCH="" WORKSPACE_BYTES="" STORE=""
 TTL_SECONDS="" BOOT_ID="" BUDGET=""
@@ -64,8 +64,11 @@ usage: ./sandbox <command>
                               store the model credential in your OS keyring
   run <repo-url|path> [options]
                               start a session and attach to the agent
-      --agent claude|codex|opencode    --auth oauth|apikey    --branch B
+      --agent claude|codex|opencode    --auth oauth|apikey
       --toolchain node|python|full     --service name:version  (repeatable)
+      --branch B    the session branch: an existing branch B (a draft MR/PR) is
+                    continued, a new one starts at the repository's HEAD;
+                    default agent/<session>. push sends it back under that name
       --auto        let the agent act without asking; the container is the boundary
       --strict      run the barrier checks even if this image passed them before
       --git-relay   let the agent push the session branch itself (skips export)
@@ -81,10 +84,15 @@ usage: ./sandbox <command>
   allow <host>[:port] --reason "<why>" [--until YYYY-MM-DD]
   allow --url <url> --reason "<why>"      allow --preset <name> --reason "<why>"
   deny <host>                 remove an entry you added
-  export [--out dir] [--commit]
+  export [--out dir] [--branch B] [--commit]
                               bring the session branch out and review it;
-                              --commit first commits uncommitted work in the workspace
-  push                        push the exported branch to the repository
+                              --branch B takes another branch of the workspace
+                              instead (one the agent switched to);
+                              --commit first commits uncommitted work in the
+                              workspace, on that branch, which must be checked out
+  push                        push the exported branch to the repository, under
+                              its own name, never forced; asks first when that is
+                              the repository's default branch
   pr                          push, then open a pull or merge request
   logs [agent|proxy|sidecar|relay|service]
   destroy [--all]             remove the session: containers, networks, workspace
@@ -340,7 +348,7 @@ write_state() {
   ( umask 077
     printf '%s=%s\n' \
       SESSION "$SESSION" AGENT "$AGENT" AUTH "$AUTH" TOOLCHAIN "$TOOLCHAIN" \
-      BRANCH "$BRANCH" BASE_COMMIT "$BASE_COMMIT" ORIGIN_URL "$ORIGIN_URL" \
+      BRANCH "$BRANCH" BASE_COMMIT "$BASE_COMMIT" DEFAULT_BRANCH "$DEFAULT_BRANCH" ORIGIN_URL "$ORIGIN_URL" \
       DEADLINE_EPOCH "$DEADLINE_EPOCH" SUBNET "$SUBNET" EGRESS_SUBNET "$EGRESS_SUBNET" \
       WORKSPACE_DRIVER "$WORKSPACE_DRIVER" SERVICES "$SERVICES" GIT_RELAY "$GIT_RELAY" \
       GIT_TOKEN "$GIT_TOKEN" \
@@ -373,6 +381,7 @@ read_state() {
   TOOLCHAIN="$(kv_get "$file" TOOLCHAIN)"
   BRANCH="$(kv_get "$file" BRANCH)"
   BASE_COMMIT="$(kv_get "$file" BASE_COMMIT)"
+  DEFAULT_BRANCH="$(kv_get "$file" DEFAULT_BRANCH)"
   ORIGIN_URL="$(kv_get "$file" ORIGIN_URL)"
   DEADLINE_EPOCH="$(kv_get "$file" DEADLINE_EPOCH)"
   SUBNET="$(kv_get "$file" SUBNET)"
@@ -1251,6 +1260,11 @@ import_repository() {
   git -c core.hooksPath=/dev/null ${GIT_CREDENTIAL_OPTS[@]+"${GIT_CREDENTIAL_OPTS[@]}"} \
     clone --quiet --bare --no-recurse-submodules --template= \
     "$source" "$clone" || die "could not clone $source"
+  # The repository's default branch: what HEAD names in a fresh clone. Kept
+  # so that push can ask before sending work straight onto it. Empty when
+  # HEAD names nothing usable.
+  DEFAULT_BRANCH="$(git --git-dir="$clone" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+  valid_branch "$DEFAULT_BRANCH" || DEFAULT_BRANCH=""
   # An existing branch of that name is continued; otherwise the session
   # branch starts at the repository's current commit.
   if ! BASE_COMMIT="$(git --git-dir="$clone" rev-parse --verify --quiet "refs/heads/$BRANCH^{commit}")"; then
@@ -2048,16 +2062,28 @@ cmd_deny() {
 # ---------------------------------------------------------------------------
 
 cmd_export() {
-  local out="" bundle size status=0 commit=0 pending head where
+  local out="" bundle size status=0 commit=0 pending head where branch="" which
   while [ $# -gt 0 ]; do
     case "$1" in
       --out)    [ $# -ge 2 ] || die "--out needs a directory"; out="$2"; shift ;;
+      --branch) [ $# -ge 2 ] || die "--branch needs a branch name"; branch="$2"; shift ;;
       --commit) commit=1 ;;
-      *) die "usage: ./sandbox export [--out dir] [--commit]" ;;
+      *) die "usage: ./sandbox export [--out dir] [--branch name] [--commit]" ;;
     esac
     shift
   done
   load_session
+  # Which branch comes out: the session branch, unless you name another for
+  # an agent that switched branches in the workspace. The name is yours,
+  # typed here, never read out of the workspace, and checked as run checks
+  # --branch. Everything after is the same for any branch: the bundle is made
+  # in a container with no network, compared with the commit recorded at
+  # run (a branch that does not descend from it is HISTORY=rewritten, which
+  # push refuses), and reviewed in full.
+  [ -n "$branch" ] || branch="$BRANCH"
+  valid_branch "$branch" || die "--branch: '$branch' is not a branch name this can export (letters, digits, and . _ / - only)"
+  which="the session branch $BRANCH"
+  [ "$branch" = "$BRANCH" ] || which="branch $branch"
   require_podman
   set_selinux_opt
   [ -n "$out" ] || out="$(setting OUT_DIR)"
@@ -2074,21 +2100,22 @@ cmd_export() {
     agent_running "$SESSION" \
       || die "--commit needs the agent container running, and it is not: ./sandbox resume starts the session again"
     exec_environment
-    # The commit lands on whatever HEAD names, and export takes the session
-    # branch only. An agent that switched branches or detached HEAD would
-    # get its work committed somewhere export never looks, and `destroy`
-    # would then remove the only copy. So: the session branch, or nothing.
+    # The commit lands on whatever HEAD names, and export takes one branch
+    # only. An agent that switched branches or detached HEAD would get its
+    # work committed somewhere this export does not look, and `destroy`
+    # would then remove the only copy. So: the branch being exported, or
+    # nothing.
     head="$(podman exec "${EXEC_ENV[@]}" "$SESSION-agent" git -C /workspace/repo -c core.hooksPath=/dev/null symbolic-ref --quiet --short HEAD 2>/dev/null | filter_control || true)"
-    if [ "$head" != "$BRANCH" ]; then
+    if [ "$head" != "$branch" ]; then
       where="a detached HEAD"
       [ -z "$head" ] || where="branch $head"
-      die "the workspace has $where checked out, not the session branch $BRANCH, and export takes that branch only. Nothing was committed. Put the work on $BRANCH first (./sandbox shell, or ask the agent: git switch $BRANCH, or git switch -c tmp && git switch $BRANCH && git merge tmp), then export --commit again"
+      die "the workspace has $where checked out, not $which, and export takes that branch only. Nothing was committed. Put the work on $branch first (./sandbox shell, or ask the agent: git switch $branch, or git switch -c tmp && git switch $branch && git merge tmp), or name the branch that is checked out with --branch, then export --commit again"
     fi
     pending="$(podman exec "${EXEC_ENV[@]}" "$SESSION-agent" git -C /workspace/repo -c core.hooksPath=/dev/null status --porcelain --untracked-files=all 2>&1 | filter_control)" \
       || die "git status in the workspace failed: $pending"
     pending="$(printf '%s' "$pending" | grep -c . || true)"
     if [ "${pending:-0}" -gt 0 ]; then
-      info "committing $pending uncommitted change(s) in the workspace on branch $BRANCH"
+      info "committing $pending uncommitted change(s) in the workspace on branch $branch"
       podman exec "${EXEC_ENV[@]}" "$SESSION-agent" sh -c 'cd /workspace/repo && git -c core.hooksPath=/dev/null add -A && git -c core.hooksPath=/dev/null commit --quiet -m "Uncommitted work at export"' 2>&1 | filter_control \
         || die "the commit failed (see above). Is your git identity set? export needs user.name and user.email in your git configuration for this"
     else
@@ -2106,10 +2133,10 @@ cmd_export() {
   . "$SANDBOX_ROOT/topology.sh"
   topo_export
   podman rm -f "$SESSION-export" >/dev/null 2>&1 || true     # left by an interrupted export
-  info "writing a bundle of branch $BRANCH in a container with no network"
+  info "writing a bundle of branch $branch in a container with no network"
   # The stream is the agent's to shape, so reading stops one byte past the
   # workspace cap: an endless stream cannot fill this host.
-  podman run "${TOPO[@]}" "$BRANCH" 2> >(filter_control >&2) \
+  podman run "${TOPO[@]}" "$branch" 2> >(filter_control >&2) \
     | head -c "$(( WORKSPACE_BYTES + 1 ))" > "$bundle" || status=$?
   podman rm -f "$SESSION-export" >/dev/null 2>&1 || true
   size="$(wc -c < "$bundle" | tr -d ' ')"
@@ -2119,18 +2146,18 @@ cmd_export() {
   fi
   if [ "$status" -ne 0 ] || [ "$size" -eq 0 ]; then
     rm -f "$bundle"
-    die "the export helper produced no bundle. Is there a commit on $BRANCH? (./sandbox logs agent)"
+    die "the export helper produced no bundle. Is there a branch $branch with a commit on it? (./sandbox shell, then git branch, lists the workspace's branches)"
   fi
   printf '%s\n' "$out" > "$SESSION_DIR/export/out-dir"
 
   status=0
-  SANDBOX_EXPORT_MAX_BYTES="$WORKSPACE_BYTES" "$SANDBOX_ROOT/scripts/export.sh" "$bundle" "$out" "$SESSION" "$BASE_COMMIT" "$BRANCH" ${ORIGIN_URL:+"$ORIGIN_URL"} 2>&1 \
+  SANDBOX_EXPORT_MAX_BYTES="$WORKSPACE_BYTES" "$SANDBOX_ROOT/scripts/export.sh" "$bundle" "$out" "$SESSION" "$BASE_COMMIT" "$branch" ${ORIGIN_URL:+"$ORIGIN_URL"} 2>&1 \
     | filter_control || status="${PIPESTATUS[0]}"
   rm -f "$bundle"
   say ""
   case "$status" in
     0) say "Exported to $out/$SESSION/repo.git. Read the dependency diff first, then the code diff."
-       say "Nothing has reached $ORIGIN_URL yet. To send branch $BRANCH there: ./sandbox push   or   ./sandbox pr"
+       say "Nothing has reached $ORIGIN_URL yet. To send branch $branch there: ./sandbox push   or   ./sandbox pr"
        say "When you are done with the session: ./sandbox destroy" ;;
     2) say "Exported to $out/$SESSION/repo.git, but something above needs you. push and pr refuse until export is clean." ;;
     *) die "export failed (status $status)" ;;
@@ -2139,8 +2166,10 @@ cmd_export() {
 }
 
 # Finds the repository `export` made and checks it may be published. Sets
-# EXPORT_REPO.
-EXPORT_REPO=""
+# EXPORT_REPO, and EXPORT_BRANCH: the branch that export took (the session
+# branch, or the one named with export --branch), which push and pr send
+# under the same name.
+EXPORT_REPO="" EXPORT_BRANCH=""
 exported_repository() {
   local out="" status scan attribution tip
   [ -f "$SESSION_DIR/export/out-dir" ] || die "nothing has been exported from $SESSION yet: ./sandbox export"
@@ -2164,27 +2193,49 @@ exported_repository() {
     *) die "AI attribution could not be removed from the commits (ATTRIBUTION=${attribution:-missing}). Export again after fixing it." ;;
   esac
   [ -n "$ORIGIN_URL" ] || die "no repository address was recorded for $SESSION"
-  [ "$(git --git-dir="$EXPORT_REPO" rev-parse --verify --quiet "refs/heads/$BRANCH")" = "$tip" ] \
+  # scripts/export.sh wrote this name, from the one the launcher gave it;
+  # it is checked again because it becomes a refspec and a URL.
+  EXPORT_BRANCH="$(kv_get "$status" BRANCH)"
+  valid_branch "$EXPORT_BRANCH" || die "the export names no branch that can be pushed (BRANCH=${EXPORT_BRANCH:-missing}). Export again."
+  [ "$(git --git-dir="$EXPORT_REPO" rev-parse --verify --quiet "refs/heads/$EXPORT_BRANCH")" = "$tip" ] \
     || die "the exported repository is not at the commit export reviewed. Export again."
 }
 
 cmd_push() {
+  local default answer=""
   [ $# -eq 0 ] || die "usage: ./sandbox push"
   load_session
   exported_repository
+  # Pushing onto the repository's default branch puts the agent's commits
+  # there directly, with no merge or pull request in between. That is
+  # allowed, but only when you say so at a terminal. The default branch is
+  # the one recorded at run; a session started before it was recorded
+  # takes main and master as default branches.
+  default=0
+  if [ -n "$DEFAULT_BRANCH" ]; then
+    [ "$EXPORT_BRANCH" != "$DEFAULT_BRANCH" ] || default=1
+  else
+    case "$EXPORT_BRANCH" in main|master) default=1 ;; esac
+  fi
+  if [ "$default" -eq 1 ]; then
+    warn "$EXPORT_BRANCH is the default branch of $ORIGIN_URL. This push adds the agent's commits to it directly, with no merge or pull request to review them in."
+    [ -t 0 ] || die "push to $EXPORT_BRANCH needs a yes typed at a terminal, and there is none. Nothing was pushed."
+    read -rp "Push the agent's commits straight onto $EXPORT_BRANCH? Type yes to go on: " answer || true
+    [ "$answer" = yes ] || die "not confirmed. Nothing was pushed. To go through a request instead, put the work on a branch of its own (ask the agent: git switch -c <name>), then ./sandbox export --branch <name> and ./sandbox push"
+  fi
   set_git_credential_opts
   if [ "$GIT_TOKEN" = 1 ]; then
     if [ -n "$(git_token_get "$ORIGIN_URL")" ]; then
-      info "pushing $BRANCH to $ORIGIN_URL with the session's token"
+      info "pushing $EXPORT_BRANCH to $ORIGIN_URL with the session's token"
     else
-      info "pushing $BRANCH to $ORIGIN_URL; the session's token is gone (its time limit passed), so git will ask"
+      info "pushing $EXPORT_BRANCH to $ORIGIN_URL; the session's token is gone (its time limit passed), so git will ask"
     fi
   else
-    info "pushing $BRANCH to $ORIGIN_URL from your environment"
+    info "pushing $EXPORT_BRANCH to $ORIGIN_URL from your environment"
   fi
   # No force: if the branch moved on the remote, you decide what happens.
   git --git-dir="$EXPORT_REPO" -c core.hooksPath=/dev/null ${GIT_CREDENTIAL_OPTS[@]+"${GIT_CREDENTIAL_OPTS[@]}"} \
-    push "$ORIGIN_URL" "refs/heads/$BRANCH:refs/heads/$BRANCH"
+    push "$ORIGIN_URL" "refs/heads/$EXPORT_BRANCH:refs/heads/$EXPORT_BRANCH"
 }
 
 cmd_pr() {
@@ -2198,7 +2249,7 @@ cmd_pr() {
   path="$(url_path "$ORIGIN_URL")"
   [ -n "$host" ] || die "the repository address is a local path; there is nowhere to open a request"
   # The title is the agent's text: filtered like everything else it wrote.
-  title="$(git --git-dir="$EXPORT_REPO" log -1 --format=%s "refs/heads/$BRANCH" | filter_control)"
+  title="$(git --git-dir="$EXPORT_REPO" log -1 --format=%s "refs/heads/$EXPORT_BRANCH" | filter_control)"
   # Run outside any repository, with the repository named explicitly, so the
   # tool has no git configuration to consult but yours.
   cd "${EXPORT_REPO%/repo.git}"
@@ -2206,25 +2257,25 @@ cmd_pr() {
     github.com)
       if command -v gh >/dev/null 2>&1; then
         if [ -n "$token" ]; then
-          GH_TOKEN="$token" gh pr create --repo "$host/$path" --head "$BRANCH" --title "$title" --body ""
+          GH_TOKEN="$token" gh pr create --repo "$host/$path" --head "$EXPORT_BRANCH" --title "$title" --body ""
         else
-          gh pr create --repo "$host/$path" --head "$BRANCH" --title "$title" --body ""
+          gh pr create --repo "$host/$path" --head "$EXPORT_BRANCH" --title "$title" --body ""
         fi
         return
       fi
       say "Open the pull request here:"
-      say "  https://$host/$path/compare/$BRANCH?expand=1" ;;
+      say "  https://$host/$path/compare/$EXPORT_BRANCH?expand=1" ;;
     *)
       if command -v glab >/dev/null 2>&1; then
         if [ -n "$token" ]; then
-          GITLAB_TOKEN="$token" glab mr create --repo "https://$host/$path" --source-branch "$BRANCH" --title "$title" --description "" --yes
+          GITLAB_TOKEN="$token" glab mr create --repo "https://$host/$path" --source-branch "$EXPORT_BRANCH" --title "$title" --description "" --yes
         else
-          glab mr create --repo "https://$host/$path" --source-branch "$BRANCH" --title "$title" --description "" --yes
+          glab mr create --repo "https://$host/$path" --source-branch "$EXPORT_BRANCH" --title "$title" --description "" --yes
         fi
         return
       fi
       say "Open the merge request here:"
-      say "  https://$host/$path/-/merge_requests/new?merge_request%5Bsource_branch%5D=$BRANCH" ;;
+      say "  https://$host/$path/-/merge_requests/new?merge_request%5Bsource_branch%5D=$EXPORT_BRANCH" ;;
   esac
 }
 

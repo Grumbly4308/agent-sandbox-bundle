@@ -355,10 +355,15 @@ moment than the session may use. It starts anyway.
 
 ### `export --commit` refuses: `not the session branch`
 
-- **Why:** the agent switched to another branch. Export takes only the
-  session's own branch, so nothing was committed.
-- **Then:** `./sandbox resume` and ask the agent to put its work on the
-  branch named in the message and commit it there.
+- **Why:** the agent switched to another branch. Export takes one branch,
+  the session's own unless `--branch` names another, so nothing was
+  committed.
+- **Then:** either export the branch the agent is on, typing the name the
+  message gives: `./sandbox export --branch <that-branch> --commit` (see
+  [Everyday use](02-everyday-use.md#when-the-agent-switches-branches)). Or
+  `./sandbox resume` and ask the agent to put its work on the session
+  branch and commit it there.
+- **Not tested** on a real machine.
 
 ### The summary says `secret scan:  not-run`
 

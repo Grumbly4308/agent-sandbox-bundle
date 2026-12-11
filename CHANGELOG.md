@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+- **`export --branch`: bring out a branch other than the session branch.**
+  Working on a draft merge or pull request meant the agent had to stay on
+  the one branch fixed at `run`: a branch it switched to could not be
+  exported, and getting it out meant moving it onto the session branch by
+  hand. `./sandbox export --branch <name>` now takes that branch instead.
+  The name is the one you type, checked as `run --branch` checks it; the
+  bundle is still written in a container with no network, compared with
+  the commit recorded at `run` (a branch that does not descend from it is
+  `HISTORY=rewritten`, which `push` refuses), and reviewed in full. `push`
+  and `pr` send the branch that was exported last, under its own name, read
+  from `export.status` and checked again; never forced. `export --commit
+  --branch <name>` commits only when that branch is checked out. Without
+  `--branch` nothing changes. No image changes: `sandbox-bundle` already
+  took any branch. Covered by `tests/launcher/session.sh` and `resume.sh`
+  with the stand-in Podman; not run on a real host.
+- **`push` asks before sending work straight onto the default branch.**
+  With `run --branch main`, or `export --branch main`, a clean export and
+  `push` would put the agent's commits on `main` with no request to review
+  them in. `run` now records the repository's default branch (what `HEAD`
+  names in the fresh clone) as `DEFAULT_BRANCH`; `push`, and so `pr`, warn
+  when the exported branch is that one and go on only when `yes` is typed
+  at a terminal. Without a terminal they refuse. Sessions started before
+  this have no `DEFAULT_BRANCH` and treat `main` and `master` as default.
+  This is a question on the host, not a barrier: protect the branch on the
+  git service too. Covered by `tests/launcher/session.sh`, at a
+  pseudo-terminal; not run on a real host.
+- **Docs and `help`: `run --branch` for a draft request.** It continued an
+  existing branch and pushed back to it already, but `help` showed only
+  `--branch B` and the guides mentioned it in the option table and for a
+  second agent. `help` now says what it does, and
+  [Everyday use](docs/02-everyday-use.md#work-on-a-draft-merge-or-pull-request)
+  has a section on the export and push cycle for a draft request, the way A
+  fetch with the branch's own name, and what happens when the branch moves
+  on the remote.
+
 - **The memory check before a session counts promises, not the free memory
   of the moment.** `run` used to compare the new session's limit with
   `MemAvailable` at that instant. Two sessions started straight after a
