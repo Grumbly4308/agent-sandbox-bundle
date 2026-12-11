@@ -371,6 +371,77 @@ cd ~/agent-sandbox
   a filesystem of its own`, the store did not open at start-up. See
   [Troubleshooting](07-troubleshooting.md#the-disk-store).
 
+## Work on a draft merge or pull request
+
+> **Not tested** on a real machine, for `run --branch` or for `export
+> --branch`.
+
+A session can carry on a branch that already exists in your repository,
+such as the branch of a draft merge request (GitLab) or pull request
+(GitHub). Name it when you start:
+
+```bash
+./sandbox run https://<git-host>/<you>/<project>.git --git-token --branch <your-branch>
+```
+
+- If `<your-branch>` exists in the repository, the session starts from its
+  last commit and the agent works on it under the same name.
+- If it does not exist, it is created from the repository's default branch
+  (the one its `HEAD` names), as `agent/<session>` would be.
+- Without `--branch`, the branch is `agent/<session>`.
+
+Then repeat, as often as you like while the session runs:
+
+```bash
+./sandbox export
+./sandbox push
+```
+
+Each `export` reviews everything the agent has done since the session
+started, not only since the last push. Each `push` sends the branch under
+its own name, so the commits appear on the open request. `push` never
+overwrites: if someone else has pushed to the branch since the session
+started, git refuses, and the session cannot take in their commits. Export,
+destroy, and start a new session with the same `--branch`.
+
+With way A, fetch the branch by its name in place of `agent/<session>`:
+
+```bash
+git fetch sandboxer@<vm-address>:agent-sandbox-out/<session>/repo.git <your-branch>
+git log -p FETCH_HEAD
+git push origin FETCH_HEAD:refs/heads/<your-branch>
+```
+
+### When the agent switches branches
+
+The agent may make a branch of its own inside the session, or you may ask
+it to. `export` takes the session branch unless you name another:
+
+```bash
+./sandbox export --branch <other-branch>
+./sandbox push
+```
+
+- `push` and `pr` send the branch that was exported last, under its own
+  name.
+- Each export replaces the one before it in
+  `~/agent-sandbox-out/<session>/`. Export and push one branch before
+  exporting the next.
+- The review compares the branch with where the **session** started. A
+  branch the agent made from the session branch is reviewed like the
+  session branch. A branch that does not start from that point is reported
+  as `HISTORY WAS REWRITTEN`, and `push` refuses it.
+- To see which branches the workspace has: `./sandbox shell`, then
+  `git branch`, then `exit`. The names are the agent's, so type the one you
+  want rather than copying it from that screen.
+- `export --commit --branch <other-branch>` commits uncommitted work on that
+  branch, and refuses unless it is the one checked out.
+
+> **Warning.** `push` sends to whichever name you exported. Exporting
+> `main` and pushing would add the agent's commits to `main` itself, if
+> your git service allows that. Protect your main branch on the git
+> service.
+
 ## More than one session
 
 One session holds one repository and one agent, by design. For more, start
