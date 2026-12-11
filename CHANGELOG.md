@@ -17,6 +17,17 @@
   `--branch` nothing changes. No image changes: `sandbox-bundle` already
   took any branch. Covered by `tests/launcher/session.sh` and `resume.sh`
   with the stand-in Podman; not run on a real host.
+- **`push` asks before sending work straight onto the default branch.**
+  With `run --branch main`, or `export --branch main`, a clean export and
+  `push` would put the agent's commits on `main` with no request to review
+  them in. `run` now records the repository's default branch (what `HEAD`
+  names in the fresh clone) as `DEFAULT_BRANCH`; `push`, and so `pr`, warn
+  when the exported branch is that one and go on only when `yes` is typed
+  at a terminal. Without a terminal they refuse. Sessions started before
+  this have no `DEFAULT_BRANCH` and treat `main` and `master` as default.
+  This is a question on the host, not a barrier: protect the branch on the
+  git service too. Covered by `tests/launcher/session.sh`, at a
+  pseudo-terminal; not run on a real host.
 - **Docs and `help`: `run --branch` for a draft request.** It continued an
   existing branch and pushed back to it already, but `help` showed only
   `--branch B` and the guides mentioned it in the option table and for a

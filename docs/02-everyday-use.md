@@ -437,10 +437,27 @@ it to. `export` takes the session branch unless you name another:
 - `export --commit --branch <other-branch>` commits uncommitted work on that
   branch, and refuses unless it is the one checked out.
 
-> **Warning.** `push` sends to whichever name you exported. Exporting
-> `main` and pushing would add the agent's commits to `main` itself, if
-> your git service allows that. Protect your main branch on the git
-> service.
+### Pushing onto the default branch
+
+`push` sends to whichever name you exported. If that is the repository's
+default branch (usually `main`), the agent's commits would land on it
+directly, with no merge or pull request to review them in. `push` stops
+first:
+
+```
+warning: main is the default branch of <address>. This push adds the agent's commits to it directly, with no merge or pull request to review them in.
+Push the agent's commits straight onto main? Type yes to go on:
+```
+
+Type `yes` and press Enter to push. Anything else pushes nothing. Without a
+terminal, for example in a script, `push` refuses. `pr` asks the same.
+
+The default branch is the one the repository named when the session
+started. For a session started before this check existed, `main` and
+`master` are treated as the default.
+
+> **Warning.** This question is asked on the VM only. Protect your default
+> branch on the git service as well.
 
 ## More than one session
 

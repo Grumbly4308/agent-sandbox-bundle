@@ -45,7 +45,7 @@ WATCH_INTERVAL=30     # seconds between two looks by the host watchdog
 
 # The session a command works on. Filled by cmd_run or load_session; the names
 # are the keys of the session's state file.
-SESSION="" SESSION_DIR="" AGENT="" AUTH="" TOOLCHAIN="" BRANCH="" BASE_COMMIT=""
+SESSION="" SESSION_DIR="" AGENT="" AUTH="" TOOLCHAIN="" BRANCH="" BASE_COMMIT="" DEFAULT_BRANCH=""
 ORIGIN_URL="" DEADLINE_EPOCH="" SUBNET="" EGRESS_SUBNET="" WORKSPACE_DRIVER=""
 SERVICES="" GIT_RELAY="" CREATED_EPOCH="" WORKSPACE_BYTES="" STORE=""
 TTL_SECONDS="" BOOT_ID="" BUDGET=""
@@ -91,7 +91,8 @@ usage: ./sandbox <command>
                               --commit first commits uncommitted work in the
                               workspace, on that branch, which must be checked out
   push                        push the exported branch to the repository, under
-                              its own name, never forced
+                              its own name, never forced; asks first when that is
+                              the repository's default branch
   pr                          push, then open a pull or merge request
   logs [agent|proxy|sidecar|relay|service]
   destroy [--all]             remove the session: containers, networks, workspace
@@ -347,7 +348,7 @@ write_state() {
   ( umask 077
     printf '%s=%s\n' \
       SESSION "$SESSION" AGENT "$AGENT" AUTH "$AUTH" TOOLCHAIN "$TOOLCHAIN" \
-      BRANCH "$BRANCH" BASE_COMMIT "$BASE_COMMIT" ORIGIN_URL "$ORIGIN_URL" \
+      BRANCH "$BRANCH" BASE_COMMIT "$BASE_COMMIT" DEFAULT_BRANCH "$DEFAULT_BRANCH" ORIGIN_URL "$ORIGIN_URL" \
       DEADLINE_EPOCH "$DEADLINE_EPOCH" SUBNET "$SUBNET" EGRESS_SUBNET "$EGRESS_SUBNET" \
       WORKSPACE_DRIVER "$WORKSPACE_DRIVER" SERVICES "$SERVICES" GIT_RELAY "$GIT_RELAY" \
       GIT_TOKEN "$GIT_TOKEN" \
@@ -380,6 +381,7 @@ read_state() {
   TOOLCHAIN="$(kv_get "$file" TOOLCHAIN)"
   BRANCH="$(kv_get "$file" BRANCH)"
   BASE_COMMIT="$(kv_get "$file" BASE_COMMIT)"
+  DEFAULT_BRANCH="$(kv_get "$file" DEFAULT_BRANCH)"
   ORIGIN_URL="$(kv_get "$file" ORIGIN_URL)"
   DEADLINE_EPOCH="$(kv_get "$file" DEADLINE_EPOCH)"
   SUBNET="$(kv_get "$file" SUBNET)"
@@ -1258,6 +1260,11 @@ import_repository() {
   git -c core.hooksPath=/dev/null ${GIT_CREDENTIAL_OPTS[@]+"${GIT_CREDENTIAL_OPTS[@]}"} \
     clone --quiet --bare --no-recurse-submodules --template= \
     "$source" "$clone" || die "could not clone $source"
+  # The repository's default branch: what HEAD names in a fresh clone. Kept
+  # so that push can ask before sending work straight onto it. Empty when
+  # HEAD names nothing usable.
+  DEFAULT_BRANCH="$(git --git-dir="$clone" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+  valid_branch "$DEFAULT_BRANCH" || DEFAULT_BRANCH=""
   # An existing branch of that name is continued; otherwise the session
   # branch starts at the repository's current commit.
   if ! BASE_COMMIT="$(git --git-dir="$clone" rev-parse --verify --quiet "refs/heads/$BRANCH^{commit}")"; then
@@ -2195,9 +2202,27 @@ exported_repository() {
 }
 
 cmd_push() {
+  local default answer=""
   [ $# -eq 0 ] || die "usage: ./sandbox push"
   load_session
   exported_repository
+  # Pushing onto the repository's default branch puts the agent's commits
+  # there directly, with no merge or pull request in between. That is
+  # allowed, but only when you say so at a terminal. The default branch is
+  # the one recorded at run; a session started before it was recorded
+  # takes main and master as default branches.
+  default=0
+  if [ -n "$DEFAULT_BRANCH" ]; then
+    [ "$EXPORT_BRANCH" != "$DEFAULT_BRANCH" ] || default=1
+  else
+    case "$EXPORT_BRANCH" in main|master) default=1 ;; esac
+  fi
+  if [ "$default" -eq 1 ]; then
+    warn "$EXPORT_BRANCH is the default branch of $ORIGIN_URL. This push adds the agent's commits to it directly, with no merge or pull request to review them in."
+    [ -t 0 ] || die "push to $EXPORT_BRANCH needs a yes typed at a terminal, and there is none. Nothing was pushed."
+    read -rp "Push the agent's commits straight onto $EXPORT_BRANCH? Type yes to go on: " answer || true
+    [ "$answer" = yes ] || die "not confirmed. Nothing was pushed. To go through a request instead, put the work on a branch of its own (ask the agent: git switch -c <name>), then ./sandbox export --branch <name> and ./sandbox push"
+  fi
   set_git_credential_opts
   if [ "$GIT_TOKEN" = 1 ]; then
     if [ -n "$(git_token_get "$ORIGIN_URL")" ]; then

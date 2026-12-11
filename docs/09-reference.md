@@ -60,7 +60,7 @@ Run on the VM, as the sandbox account, inside the project folder.
 | `./sandbox allow ...` / `./sandbox deny <value>` | Adds or removes an allowed site | Yes |
 | `./sandbox logs [agent\|proxy\|sidecar\|relay\|service]` | Prints a container's log; `proxy` if none is named | Yes |
 | `./sandbox export [--out <folder>] [--branch <name>] [--commit]` | Brings the session's branch, or the branch named, out and prints a review | Yes; `--branch` and `--commit` no |
-| `./sandbox push` | Sends the branch exported last to the repository, under its own name | Yes; a branch named with `export --branch` no |
+| `./sandbox push` | Sends the branch exported last to the repository, under its own name. Asks for `yes` first when that is the repository's default branch. | Yes; a branch named with `export --branch`, and the question, no |
 | `./sandbox pr` | Pushes, then opens a request or prints a link to do so | The link was produced |
 | `./sandbox destroy [--all]` | Removes a session, or every session, without asking | Yes |
 | `./sandbox upgrade [--keep-clis]` | Moves the agent programs to their newest versions and rebuilds the images | Rebuilding yes; moving versions no |
@@ -227,7 +227,7 @@ on the allowlist.
 | `resume`, and sessions surviving a restart | Not run |
 | The disk store opening by itself after a restart | Not run |
 | The keyring script; unlocking at the prompt | Not run |
-| `--git-token`; `export --commit`; `export --branch`; `run --branch` for a draft request | Not run |
+| `--git-token`; `export --commit`; `export --branch`; `run --branch` for a draft request; the question before a push onto the default branch | Not run |
 | No time limit by default | Not run. The tested version limited every session to 4 hours. |
 | `upgrade` moving agent programs to newer versions | Not run |
 | Claude Code 2.1.300, the version installed now | Not run. The run used 2.1.283. |

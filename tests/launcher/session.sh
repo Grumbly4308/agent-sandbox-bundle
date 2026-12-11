@@ -212,6 +212,49 @@ cp "$T/status.keep" "$status_file"
 FAKE_PODMAN_BUNDLE="$T/agent.bundle" "$ROOT/sandbox" export --out "$T/exported" >/dev/null 2>&1 || fail "export of the session branch failed"
 called "export without --branch takes the session branch again" "sandbox-bundle${tab}agent/test$"
 
+# --- push onto the default branch asks first ------------------------------------------
+default="$(git -C "$T/src" symbolic-ref --short HEAD)"
+check  "run records the repository's default branch" grep -qx "DEFAULT_BRANCH=$default" "$dir/state"
+out="$(FAKE_PODMAN_BUNDLE="$T/draft.bundle" "$ROOT/sandbox" export --out "$T/exported" --branch feature/draft 2>&1 && "$ROOT/sandbox" push </dev/null 2>&1)" || fail "push of a request branch failed: $out"
+case "$out" in *"is the default branch"*) fail "push warned for a branch that is not the default" ;; *) pass "push of another branch asks nothing" ;; esac
+
+git -C "$T/work" checkout --quiet "$default"
+printf 'straight onto the default\n' >> "$T/work/README.md"
+git -C "$T/work" commit --quiet -am "onto the default branch"
+onto="$(git -C "$T/work" rev-parse HEAD)"
+git -C "$T/work" bundle create --quiet "$T/default.bundle" "$default"
+FAKE_PODMAN_BUNDLE="$T/default.bundle" "$ROOT/sandbox" export --out "$T/exported" --branch "$default" >/dev/null 2>&1 \
+  || fail "export of the default branch failed"
+out="$("$ROOT/sandbox" push </dev/null 2>&1)" && fail "push onto the default branch went ahead with no terminal"
+case "$out" in *"$default is the default branch of https://github.com/example/project.git"*"needs a yes typed at a terminal"*"Nothing was pushed"*) pass "push onto the default branch warns, and without a terminal refuses" ;; *) fail "no terminal: $out" ;; esac
+check  "... and nothing reached the default branch" test -z "$(git --git-dir="$T/remote.git" branch --list "$default")"
+
+if script --version 2>/dev/null | grep -q util-linux; then
+  at_terminal() {   # <input lines> <command...>: run at a pseudo-terminal, typing the lines
+    local input="$1" cmd
+    shift
+    cmd="$(printf '%q ' "$@")"
+    printf '%b' "$input" | script -q -e -c "$cmd" /dev/null 2>&1 || true
+  }
+  out="$(at_terminal 'y\n' "$ROOT/sandbox" push)"
+  case "$out" in *"Type yes to go on"*"not confirmed. Nothing was pushed"*) pass "at a terminal, anything but yes pushes nothing" ;; *) fail "answer y: $out" ;; esac
+  check  "... and nothing reached the default branch" test -z "$(git --git-dir="$T/remote.git" branch --list "$default")"
+  out="$(at_terminal 'yes\n' "$ROOT/sandbox" push)"
+  check  "at a terminal, yes pushes onto the default branch" \
+    test "$(git --git-dir="$T/remote.git" rev-parse --verify --quiet "refs/heads/$default")" = "$onto"
+
+  # A session from before DEFAULT_BRANCH was recorded takes main and master.
+  grep -v '^DEFAULT_BRANCH=' "$dir/state" > "$T/state.edit" && cp "$T/state.edit" "$dir/state"
+  out="$("$ROOT/sandbox" push </dev/null 2>&1 || true)"
+  case "$default:$out" in
+    main:*"needs a yes typed at a terminal"*|master:*"needs a yes typed at a terminal"*) pass "with no default branch recorded, $default still asks" ;;
+    main:*|master:*) fail "no default recorded: $out" ;;
+    *) echo "SKIP with no default branch recorded: git's default branch here is $default, not main or master" ;;
+  esac
+else
+  echo "SKIP the yes at a terminal: no util-linux script on this machine"
+fi
+
 # --- a session past its deadline  [logical B26] --------------------------------------
 sed "s/^DEADLINE_EPOCH=.*/DEADLINE_EPOCH=1/" "$dir/state" > "$T/state.edit" && cp "$T/state.edit" "$dir/state"
 : > "$log"
