@@ -199,6 +199,19 @@ case "$out" in *"committing 2 uncommitted change(s)"*) pass "export --commit cou
 called "the status is read with the agent's git, hooks off" "^exec${tab}.*$s-agent${tab}git${tab}-C${tab}/workspace/repo${tab}-c${tab}core.hooksPath=/dev/null${tab}status${tab}--porcelain"
 called "they are committed in the agent's container, under your identity" "^exec${tab}.*GIT_AUTHOR_NAME=Test Operator.*$s-agent${tab}sh${tab}-c${tab}cd /workspace/repo && git -c core.hooksPath=/dev/null add -A && git -c core.hooksPath=/dev/null commit --quiet -m \"Uncommitted work at export\"$"
 before "the commit comes before the bundle is written" "git -c core.hooksPath=/dev/null add -A" "sandbox-bundle"
+
+# With --branch, the branch named is the one that must be checked out.
+git -C "$T/work" checkout --quiet -b experiment
+git -C "$T/work" bundle create --quiet "$T/experiment.bundle" experiment
+: > "$log"
+out="$(FAKE_PODMAN_BUNDLE="$T/experiment.bundle" FAKE_PODMAN_GIT_STATUS='?? notes.md\n' "$ROOT/sandbox" export --out "$T/exported" --branch experiment --commit 2>&1)" && fail "export --branch experiment --commit with the session branch checked out succeeded"
+case "$out" in *"has branch agent/$s checked out, not branch experiment"*"Nothing was committed"*"git switch experiment"*) pass "export --branch --commit refuses when another branch is checked out" ;; *) fail "--branch, other HEAD: $out" ;; esac
+not_called "... and commits nothing" "git -c core.hooksPath=/dev/null add -A"
+: > "$log"
+out="$(FAKE_PODMAN_BUNDLE="$T/experiment.bundle" FAKE_PODMAN_GIT_HEAD=experiment FAKE_PODMAN_GIT_STATUS='?? notes.md\n' "$ROOT/sandbox" export --out "$T/exported" --branch experiment --commit 2>&1)" || fail "export --branch experiment --commit failed: $out"
+case "$out" in *"committing 1 uncommitted change(s) in the workspace on branch experiment"*) pass "export --branch --commit commits on the branch named" ;; *) fail "--branch --commit: $out" ;; esac
+called "... and bundles that branch" "sandbox-bundle${tab}experiment$"
+
 podman stop "$s-agent" >/dev/null
 says "export --commit needs the agent container" "resume starts the session again" "$ROOT/sandbox" export --out "$T/exported" --commit
 says "shell on a stopped session names resume" "./sandbox resume starts the session again" "$ROOT/sandbox" shell

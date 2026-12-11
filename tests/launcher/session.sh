@@ -164,6 +164,54 @@ else
   says "without gh, pr prints the address to open" "https://github.com/example/project/compare/agent/test?expand=1" "$ROOT/sandbox" pr
 fi
 
+# --- export --branch: another branch of the workspace  [logical B27] ------------------
+# The agent switched to a branch of its own, started from the session branch.
+git -C "$T/work" checkout --quiet -b feature/draft
+printf 'draft\n' >> "$T/work/README.md"
+git -C "$T/work" commit --quiet -am "draft change"
+draft="$(git -C "$T/work" rev-parse HEAD)"
+git -C "$T/work" bundle create --quiet "$T/draft.bundle" feature/draft
+
+refuse "export --branch without a name is refused" "$ROOT/sandbox" export --out "$T/exported" --branch
+says   "export --branch refuses a name export cannot take" "is not a branch name this can export" \
+  "$ROOT/sandbox" export --out "$T/exported" --branch "../main"
+says   "export --branch refuses a name that starts with a dash" "is not a branch name this can export" \
+  "$ROOT/sandbox" export --out "$T/exported" --branch "-x"
+
+: > "$log"
+: > "$T/config/export.calls"
+out="$(FAKE_PODMAN_BUNDLE="$T/draft.bundle" "$ROOT/sandbox" export --out "$T/exported" --branch feature/draft 2>&1)" \
+  || fail "export --branch failed: $out"
+called "export --branch asks the helper for that branch, still with no network" \
+  "^run${tab}--name${tab}$s-export${tab}.*--network${tab}none.*sandbox-bundle${tab}feature/draft$"
+check  "export.sh gets that branch, and still the starting commit recorded at run" \
+  grep -qx "$T/exported/.$s.bundle $T/exported $s $base feature/draft https://github.com/example/project.git" "$T/config/export.calls"
+case "$out" in *"To send branch feature/draft there"*) pass "export names the branch push will send" ;; *) fail "export --branch: $out" ;; esac
+check  "the session's own branch is unchanged in its state" grep -qx "BRANCH=agent/test" "$dir/state"
+
+"$ROOT/sandbox" push >/dev/null 2>&1 || fail "push of the exported branch failed"
+check  "push sends the exported branch under its own name" \
+  test "$(git --git-dir="$T/remote.git" rev-parse refs/heads/feature/draft)" = "$draft"
+check  "push leaves the session branch on the remote where it was" \
+  test "$(git --git-dir="$T/remote.git" rev-parse refs/heads/agent/test)" = "$tip"
+if command -v gh >/dev/null 2>&1; then
+  echo "SKIP pr names the exported branch: a real gh is installed on this machine"
+else
+  says "pr names the exported branch" "https://github.com/example/project/compare/feature/draft?expand=1" "$ROOT/sandbox" pr
+fi
+
+# A status file whose branch is not one export could have written.
+status_file="$T/exported/$s/export.status"
+cp "$status_file" "$T/status.keep"
+sed 's/^BRANCH=.*/BRANCH=-oops/' "$T/status.keep" > "$status_file"
+says   "push refuses a status file naming no valid branch" "names no branch that can be pushed" "$ROOT/sandbox" push
+cp "$T/status.keep" "$status_file"
+
+# Without --branch, export goes back to the session branch.
+: > "$log"
+FAKE_PODMAN_BUNDLE="$T/agent.bundle" "$ROOT/sandbox" export --out "$T/exported" >/dev/null 2>&1 || fail "export of the session branch failed"
+called "export without --branch takes the session branch again" "sandbox-bundle${tab}agent/test$"
+
 # --- a session past its deadline  [logical B26] --------------------------------------
 sed "s/^DEADLINE_EPOCH=.*/DEADLINE_EPOCH=1/" "$dir/state" > "$T/state.edit" && cp "$T/state.edit" "$dir/state"
 : > "$log"
